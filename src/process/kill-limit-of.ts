@@ -1,15 +1,15 @@
 import { valueText } from '../value-text';
 
 /**
- * `killLimit` из настроек → число; неверное значение — RangeError с текстом.
- * Вызывается ДО запуска оболочки (`spawnBehindShell`): отказ после `spawn`
- * оставлял бы живую оболочку с командой, на которую у вызывающего нет ссылки.
+ * `killLimit` from the options → a number; an invalid value is a RangeError with a text.
+ * Called BEFORE the shell starts (`spawnBehindShell`): a refusal after `spawn`
+ * would leave a live shell with a command the caller has no reference to.
  */
 export function killLimitOf(value: unknown): number {
-  // Не задан — 64 поштучных SIGKILL при уборке.
+  // Not set — 64 one-by-one SIGKILLs during cleanup.
   const limit = value ?? 64;
   if (!Number.isSafeInteger(limit) || (limit as number) < 0) {
-    throw new RangeError(`killLimit — целое неотрицательное, получено ${valueText(limit)}`);
+    throw new RangeError(`killLimit must be a non-negative integer, got ${valueText(limit)}`);
   }
   return limit as number;
 }

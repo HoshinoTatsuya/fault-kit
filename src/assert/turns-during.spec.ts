@@ -4,10 +4,10 @@ import { nextTurn } from './next-turn';
 import { turnsDuring } from './turns-during';
 
 /**
- * Работа партиями: каждая строка — немного счёта, чтобы партия весила
- * заметно больше учёта вокруг неё. Доли сравниваются с порогом 0,5: по замеру
- * (README) исправная форма даёт 0,1–0,2, дефектная — больше 0,9; доля —
- * отношение двух времён одного потока, от скорости машины не зависит.
+ * Work in batches: each line is a little computation, so that a batch weighs
+ * noticeably more than the bookkeeping around it. The shares are compared with a threshold of 0.5: by measurement
+ * (README) the correct shape gives 0.1–0.2, the defective one more than 0.9; the share is
+ * a ratio of two times of one thread, it does not depend on the machine's speed.
  */
 const ROWS = Array.from({ length: 200_000 }, (_, index) => index);
 const BATCH = 20_000;
@@ -22,7 +22,7 @@ const weigh = (row: number): number => {
 const sumOf = (rows: readonly number[]): number => rows.reduce((sum, row) => sum + weigh(row), 0);
 const EXPECTED = sumOf(ROWS);
 
-/** Рецепт README: «самый длинный оборот — не больше половины работы» и «оборотов не меньше партий». */
+/** The README recipe: "the longest turn is no more than half of the work" and "no fewer turns than batches". */
 const recipe = (report: { turns: number; longestTurnShare: number }): boolean =>
   report.longestTurnShare < 0.5 && report.turns >= BATCHES;
 
@@ -37,12 +37,12 @@ describe('turnsDuring', () => {
     await echo.close();
   });
 
-  it('синхронная работа любой длины — один оборот, доля 1', async () => {
+  it('synchronous work of any length — one turn, share 1', async () => {
     const report = await turnsDuring(async () => sumOf(ROWS));
     expect(report).toEqual({ value: EXPECTED, turns: 1, longestTurnShare: 1 });
   });
 
-  it('await Promise.resolve() — не уступка: один оборот', async () => {
+  it('await Promise.resolve() is not a yield: one turn', async () => {
     const report = await turnsDuring(async () => {
       for (let index = 0; index < 1000; index += 1) {
         await Promise.resolve();
@@ -51,7 +51,7 @@ describe('turnsDuring', () => {
     expect(report.turns).toBe(1);
   });
 
-  it('пять уступок setImmediate — шесть оборотов', async () => {
+  it('five setImmediate yields — six turns', async () => {
     const report = await turnsDuring(async () => {
       for (let index = 0; index < 5; index += 1) {
         await nextTurn();
@@ -61,19 +61,19 @@ describe('turnsDuring', () => {
   });
 
   /**
-   * Участок в фазе check (после `setImmediate`) ставит свою границу оборота тоже
-   * в check — СЛЕДУЮЩЕГО оборота цикла. Таймер работы, созревший к фазе timers
-   * этого следующего оборота, выполнялся раньше границы и склеивался с участком
-   * до него: два оборота считались одним, их время — одним самым длинным.
+   * A section in the check phase (after `setImmediate`) puts its turn boundary into
+   * check too — of the NEXT loop turn. A work timer that matured by the timers phase
+   * of that next turn ran before the boundary and was glued to the section
+   * before it: two turns were counted as one, their time as one longest turn.
    */
-  it('участок в фазе check, затем уступка таймером — разные обороты, доля делится', async () => {
+  it('a section in the check phase, then a yield by a timer — different turns, the share is split', async () => {
     const burn = (): void => {
-      // Дольше миллисекунды: таймер на 0 мс созревает к фазе timers следующего оборота.
+      // Longer than a millisecond: a 0 ms timer matures by the timers phase of the next turn.
       sumOf(ROWS.slice(0, 50_000));
     };
     const report = await turnsDuring(async () => {
       await nextTurn();
-      // Таймер заведён до счёта: к следующему обороту он уже созрел.
+      // The timer is set before the computation: by the next turn it has already matured.
       const tick = new Promise((resolve) => setTimeout(resolve, 0));
       burn();
       await tick;
@@ -83,15 +83,15 @@ describe('turnsDuring', () => {
     expect(report.longestTurnShare).toBeLessThan(0.8);
   });
 
-  it('отказ работы — отказ вызова', async () => {
+  it('a refusal of the work is a refusal of the call', async () => {
     await expect(
       turnsDuring(async () => {
-        throw new Error('сломано');
+        throw new Error('broken');
       }),
-    ).rejects.toThrow('сломано');
+    ).rejects.toThrow('broken');
   });
 
-  it('с вводом-выводом: исправная (партии с уступкой) — рецепт зелёный, дефектная (ждала сеть, потом всё синхронно) — красный', async () => {
+  it('with I/O: the correct one (batches with yielding) — the recipe is green, the defective one (waited for the network, then everything synchronously) — red', async () => {
     const good = await turnsDuring(async () => {
       await echo.roundTrip();
       let sum = 0;
@@ -109,7 +109,7 @@ describe('turnsDuring', () => {
     expect({ good: recipe(good), bad: recipe(bad) }).toEqual({ good: true, bad: false });
   });
 
-  it('много ожиданий сети, затем всё синхронно — красный: число оборотов набрано ожиданием, доля его выдаёт', async () => {
+  it('many network waits, then everything synchronously — red: the number of turns is made up by waiting, the share gives it away', async () => {
     const bad = await turnsDuring(async () => {
       for (let index = 0; index < BATCHES; index += 1) {
         await echo.roundTrip();
@@ -121,7 +121,7 @@ describe('turnsDuring', () => {
     expect(recipe(bad)).toBe(false);
   });
 
-  it('всё синхронно, ПОТОМ ожидания сети — красный: самый длинный оборот не последний, доля его помнит', async () => {
+  it('everything synchronously, THEN network waits — red: the longest turn is not the last one, the share remembers it', async () => {
     const bad = await turnsDuring(async () => {
       const sum = sumOf(ROWS);
       for (let index = 0; index < BATCHES; index += 1) {
@@ -134,7 +134,7 @@ describe('turnsDuring', () => {
     expect(bad.longestTurnShare).toBeGreaterThan(0.5);
   });
 
-  it('уступка ожиданием сети на каждой партии — тоже уступка: рецепт зелёный', async () => {
+  it('a yield by a network wait on each batch is a yield too: the recipe is green', async () => {
     const good = await turnsDuring(async () => {
       let sum = 0;
       for (let start = 0; start < ROWS.length; start += BATCH) {
@@ -147,9 +147,9 @@ describe('turnsDuring', () => {
     expect(recipe(good)).toBe(true);
   });
 
-  it('чужая синхронная работа рядом не приписывается работе', async () => {
+  it('foreign synchronous work nearby is not attributed to the work', async () => {
     let foreignRan = false;
-    // Чужой таймер, поставленный до вызова, срабатывает посреди работы и весит втрое больше её.
+    // A foreign timer set before the call fires in the middle of the work and weighs three times more than it.
     const foreign = setTimeout(() => {
       sumOf(ROWS);
       sumOf(ROWS);
@@ -170,7 +170,7 @@ describe('turnsDuring', () => {
     expect(recipe(good)).toBe(true);
   });
 
-  it('пока работа ждёт, пакет ничего не крутит и не держит: ожидание любой длины не упирается в потолок', async () => {
+  it('while the work waits, the package spins and holds nothing: a wait of any length does not hit a ceiling', async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -186,9 +186,9 @@ describe('turnsDuring', () => {
       for (let index = 0; index < 20; index += 1) {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
-      return 'дождалась';
+      return 'waited';
     });
-    // Работа дошла до ворот и ждёт: 20 оборотов цикла — и ни одной макрозадачи пакета в очереди.
+    // The work reached the gate and waits: 20 loop turns — and not a single package macrotask in the queue.
     await reachedGate;
     for (let turn = 0; turn < 20; turn += 1) {
       await nextTurn();
@@ -196,12 +196,12 @@ describe('turnsDuring', () => {
     const whileWaiting = process.getActiveResourcesInfo().filter((kind) => kind === 'Immediate');
     release();
     const report = await running;
-    expect({ whileWaiting, value: report.value }).toEqual({ whileWaiting: [], value: 'дождалась' });
-    // Начало, первый таймер, ворота и ещё 20 таймеров.
+    expect({ whileWaiting, value: report.value }).toEqual({ whileWaiting: [], value: 'waited' });
+    // The start, the first timer, the gate and 20 more timers.
     expect(report.turns).toBe(23);
   });
 
-  it('после возврата и после отказа ничего не висит', async () => {
+  it('nothing hangs after a return and after a refusal', async () => {
     await nextTurn();
     const baseline = activeResources();
     await turnsDuring(async () => {
@@ -211,9 +211,9 @@ describe('turnsDuring', () => {
     await expect(
       turnsDuring(async () => {
         await nextTurn();
-        throw new Error('сломано');
+        throw new Error('broken');
       }),
-    ).rejects.toThrow('сломано');
+    ).rejects.toThrow('broken');
     await nextTurn();
     expect(activeResources()).toEqual(baseline);
   });

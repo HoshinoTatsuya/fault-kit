@@ -6,17 +6,17 @@ import { realProcess } from '../real-process';
 import { runInContainer } from '../testing/run-in-container';
 
 /**
- * Помощник спек `runInContainer` против ПОДДЕЛЬНОГО `docker` в PATH. Спека
- * лежит здесь, а не рядом с помощником: она запускает процессы, а такие
- * спеки идут только в одноразовом Linux-контейнере (`pnpm run test:process`).
+ * The spec helper `runInContainer` against a FAKE `docker` in PATH. The spec
+ * lies here, not next to the helper: it starts processes, and such
+ * specs run only in a throwaway Linux container (`pnpm run test:process`).
  */
-describe('runInContainer: отказы docker', () => {
+describe('runInContainer: docker refusals', () => {
   let bin: string;
   let path: string | undefined;
 
   beforeEach(() => {
     bin = mkdtempSync(join(tmpdir(), 'fake-docker-'));
-    // PATH настоящего процесса: spawn читает его, а не копию окружения, которую jest отдаёт спеке.
+    // The PATH of the real process: spawn reads it, not the copy of the environment jest gives the spec.
     path = realProcess.env.PATH;
     realProcess.env.PATH = `${bin}:${path ?? ''}`;
   });
@@ -32,14 +32,16 @@ describe('runInContainer: отказы docker', () => {
     chmodSync(file, 0o755);
   };
 
-  /** docker вышел сразу (неверный аргумент, нет демона), пока tar ещё пишет dist: запись в закрытую трубу — EPIPE. */
-  it('docker вышел, не читая stdin, — отказ с кодами, а не tar, висящий до таймера', async () => {
+  /** docker exited right away (a wrong argument, no daemon) while tar is still writing dist: a write into a closed pipe is EPIPE. */
+  it('docker exited without reading stdin — a refusal with the codes, not a tar hanging until the timer', async () => {
     fakeDocker('exit 125');
-    await expect(runInContainer('console.log(1)')).rejects.toThrow(/контейнер не отработал: .*docker 125/);
+    await expect(runInContainer('console.log(1)')).rejects.toThrow(
+      /the container did not finish its work: .*docker 125/,
+    );
   });
 
-  it('контейнер ничего не напечатал — отказ с причиной, а не SyntaxError разбора', async () => {
+  it('the container printed nothing — a refusal with a reason, not a parse SyntaxError', async () => {
     fakeDocker('cat >/dev/null; exit 0');
-    await expect(runInContainer('void 0')).rejects.toThrow('контейнер ничего не напечатал');
+    await expect(runInContainer('void 0')).rejects.toThrow('the container printed nothing');
   });
 });

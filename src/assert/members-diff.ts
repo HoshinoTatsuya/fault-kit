@@ -3,18 +3,18 @@ import { membersDiffByEquality } from './members-diff-by-equality';
 import { membersDiffByKey } from './members-diff-by-key';
 
 /**
- * Сравнить наборы как МУЛЬТИМНОЖЕСТВА: порядок не важен, кратность важна.
- * Конкурентные доставки приходят в любом порядке, и сравнение массивов
- * краснеет на исправном коде; сравнение множеств без кратности, наоборот,
- * пропускает двойную доставку.
+ * Compare sets as MULTISETS: the order does not matter, the multiplicity does.
+ * Concurrent deliveries arrive in any order, and comparing arrays
+ * goes red on correct code; comparing sets without multiplicity, on the contrary,
+ * lets a double delivery through.
  *
- * Без `key` элементы сравниваются `util.isDeepStrictEqual` (тот же алгоритм,
- * что `assert.deepStrictEqual`): порядок ключей объекта не важен, `NaN`
- * равен `NaN` и не равен `null`, у `Error` сравниваются имя и сообщение, у
- * `Map`/`Set` — содержимое, `BigInt` допустим. Прежний ключ `JSON.stringify`
- * считал разные `Error` и `Map` равными, а `NaN` — равным `null`. Сравнение
- * попарное: O(n·m) — для наборов спек это доли секунды; для тысяч элементов
- * задайте `key` (строку), тогда сравнение по корзинам.
+ * Without `key` elements are compared with `util.isDeepStrictEqual` (the same algorithm
+ * as `assert.deepStrictEqual`): the order of object keys does not matter, `NaN`
+ * equals `NaN` and does not equal `null`, for `Error` the name and the message are compared, for
+ * `Map`/`Set` — the contents, `BigInt` is allowed. The old `JSON.stringify` key
+ * considered different `Error`s and `Map`s equal, and `NaN` equal to `null`. The comparison
+ * is pairwise: O(n·m) — for spec sets that is fractions of a second; for thousands of elements
+ * set `key` (a string), then the comparison goes by buckets.
  */
 export const membersDiff = <T>(
   actual: Iterable<T>,

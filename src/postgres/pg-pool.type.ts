@@ -1,9 +1,9 @@
 import type { Queryable } from './queryable.type';
 
 /**
- * Пул `pg.Pool`: у него отбор и снятие ушли бы на РАЗНЫЕ соединения, поэтому
- * `terminateBackends` берёт из пула одно соединение на весь вызов.
- * Распознаётся по `connect()` и счётчику `totalCount`.
+ * A `pg.Pool`: with it selection and termination would go over DIFFERENT connections, so
+ * `terminateBackends` takes one connection from the pool for the whole call.
+ * Recognised by `connect()` and the `totalCount` counter.
  */
 export interface PgPool {
   readonly totalCount: number;

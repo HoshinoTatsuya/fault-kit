@@ -9,14 +9,14 @@ import { sigtermIgnorerCommand } from './sigterm-ignorer-command';
 import { spawnBehindShell } from './spawn-behind-shell';
 import { waitForLine } from './wait-for-line';
 
-describe('процесс, игнорирующий SIGTERM', () => {
-  it('SIGTERM дошёл (событие) и не завершил процесс; SIGKILL — завершил', async () => {
+describe('a process that ignores SIGTERM', () => {
+  it('SIGTERM arrived (an event) and did not end the process; SIGKILL — ended it', async () => {
     await using ignorer = SigtermIgnorer.start();
     await ignorer.ready;
     for (let round = 1; round <= 2; round += 1) {
       const term = ignorer.nextTerm();
       signalQuietly(ignorer.pid, 'SIGTERM');
-      await expectPendingThrough(ignorer.exited, term, 'выход после SIGTERM');
+      await expectPendingThrough(ignorer.exited, term, 'an exit after SIGTERM');
       expect(ignorer.terms).toBe(round);
     }
     expect((await processInfoOf(ignorer.pid))?.state.startsWith('Z')).toBe(false);
@@ -24,12 +24,12 @@ describe('процесс, игнорирующий SIGTERM', () => {
     expect(await ignorer.exited).toEqual({ code: null, signal: 'SIGKILL' });
   });
 
-  it('за оболочкой: SIGTERM всей группе убивает оболочку, а игнорирующий остаётся сиротой', async () => {
+  it('behind a shell: SIGTERM to the whole group kills the shell, and the ignoring one stays an orphan', async () => {
     const { command, args } = sigtermIgnorerCommand();
     await using wrapped = spawnBehindShell(command, args, { stdio: ['ignore', 'pipe', 'ignore'] });
     const stdout = wrapped.shell.stdout;
     if (stdout === null) {
-      throw new Error('нет stdout');
+      throw new Error('no stdout');
     }
     const pid = Number((await waitForLine(stdout, /^ready \d+$/)).split(' ')[1]);
     try {
@@ -40,13 +40,13 @@ describe('процесс, игнорирующий SIGTERM', () => {
       expect(await wrapped.exited).toEqual({ code: null, signal: 'SIGTERM' });
       expect((await wrapped.orphans()).map((info) => info.pid)).toEqual([pid]);
     } finally {
-      // Сирота SIGTERM игнорирует и группу оболочки покинула: close() её не
-      // добивает. Без этого прогон оставлял живые процессы (16.11.2026 — три).
+      // The orphan ignores SIGTERM and has left the shell's group: close() does not
+      // finish it off. Without this the run left live processes (16.11.2026 — three).
       signalQuietly(pid, 'SIGKILL');
     }
   });
 
-  it('close освобождает процесс и трубы', async () => {
+  it('close releases the process and the pipes', async () => {
     const baseline = await settledResources();
     const ignorer = SigtermIgnorer.start();
     await ignorer.ready;
@@ -54,27 +54,25 @@ describe('процесс, игнорирующий SIGTERM', () => {
     expect(await settledResources()).toEqual(baseline);
   });
 
-  it('процесс умер: ожидающий nextTerm и новый nextTerm — отказ, а не вечное ожидание', async () => {
+  it('the process died: a waiting nextTerm and a new nextTerm — a refusal, not an eternal wait', async () => {
     const ignorer = SigtermIgnorer.start();
     try {
       await ignorer.ready;
       const term = ignorer.nextTerm();
       signalQuietly(ignorer.pid, 'SIGKILL');
-      await expect(term).rejects.toThrow(`процесс ${ignorer.pid} завершился (SIGKILL)`);
-      await expect(ignorer.nextTerm()).rejects.toThrow('не дождавшись события');
+      await expect(term).rejects.toThrow(`process ${ignorer.pid} exited (SIGKILL)`);
+      await expect(ignorer.nextTerm()).rejects.toThrow('before the event');
     } finally {
       await ignorer.close();
     }
   });
 
-  it('процесс умер до готовности — ready отклонено с кодом выхода', async () => {
+  it('the process died before being ready — ready is rejected with the exit code', async () => {
     const create = SigtermIgnorer as unknown as new (child: ChildProcess) => SigtermIgnorer;
     const ignorer = new create(
       spawn(process.execPath, ['-e', 'process.exit(3)'], { stdio: ['ignore', 'pipe', 'ignore'] }),
     );
-    await expect(ignorer.ready).rejects.toThrow(
-      `процесс ${ignorer.pid} завершился (код 3), не дождавшись события`,
-    );
+    await expect(ignorer.ready).rejects.toThrow(`process ${ignorer.pid} exited (code 3) before the event`);
     await ignorer.close();
   });
 });

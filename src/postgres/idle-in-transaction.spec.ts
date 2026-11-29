@@ -4,7 +4,7 @@ import { freshDatabase } from '../testing/fresh-database';
 import { horizonAge } from './horizon-age';
 import { idleInTransaction } from './idle-in-transaction';
 
-describe('idleInTransaction на настоящем Postgres', () => {
+describe('idleInTransaction on a real Postgres', () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;
   let client: Client;
 
@@ -19,7 +19,7 @@ describe('idleInTransaction на настоящем Postgres', () => {
     await db.drop();
   });
 
-  it('состояние idle in transaction, транзакция открыта, снимка нет — горизонт НЕ держит', async () => {
+  it('the idle in transaction state, the transaction is open, no snapshot — it does NOT hold the horizon', async () => {
     await using idle = await idleInTransaction(db.url);
     const { rows } = await client.query(
       'SELECT state, xact_start IS NOT NULL AS open, backend_xmin IS NULL AS no_snapshot FROM pg_stat_activity WHERE pid = $1',
@@ -29,7 +29,7 @@ describe('idleInTransaction на настоящем Postgres', () => {
     expect((await horizonAge(client)).holders.map((h) => h.id)).not.toContain(String(idle.pid));
   });
 
-  it('idle_in_transaction_session_timeout сервера обрывает его: whenLost — событие, release не падает', async () => {
+  it("the server's idle_in_transaction_session_timeout breaks it: whenLost — an event, release does not fail", async () => {
     const idle = await idleInTransaction({
       connectionString: db.url,
       options: '-c idle_in_transaction_session_timeout=200',

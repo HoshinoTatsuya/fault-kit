@@ -5,10 +5,10 @@ import { readProcTable } from './read-proc-table';
 
 jest.mock('node:fs/promises');
 
-/** Таблица `/proc` на подделанной файловой системе: ошибки чтения и одновременность видны точно. */
+/** The `/proc` table on a fake file system: read errors and concurrency are visible precisely. */
 const errno = (code: string): NodeJS.ErrnoException => Object.assign(new Error(code), { code });
 
-describe('readProcTable (подделка /proc)', () => {
+describe('readProcTable (a fake /proc)', () => {
   const dir = jest.mocked(readdir);
   const file = jest.mocked(readFile);
   let open = 0;
@@ -40,7 +40,7 @@ describe('readProcTable (подделка /proc)', () => {
     peak = 0;
   });
 
-  it('разбор: поля после последней «)», команда из cmdline; по возрастанию pid', async () => {
+  it('parsing: the fields after the last ")", the command from cmdline; in ascending pid order', async () => {
     fakeProc([12, 3]);
     expect(await readProcTable()).toEqual([
       { pid: 3, ppid: 1, pgid: 3, state: 'S', startedAt: '1003', command: 'node -e x' },
@@ -48,7 +48,7 @@ describe('readProcTable (подделка /proc)', () => {
     ]);
   });
 
-  it(`одновременно открыто не больше ${PROC_READ_CONCURRENCY} файлов, сколько бы ни было процессов`, async () => {
+  it(`no more than ${PROC_READ_CONCURRENCY} files are open at once, however many processes there are`, async () => {
     fakeProc(Array.from({ length: 500 }, (_, index) => index + 2));
     expect(await readProcTable()).toHaveLength(500);
     expect(PROC_READ_CONCURRENCY).toBe(16);
@@ -56,7 +56,7 @@ describe('readProcTable (подделка /proc)', () => {
     expect(peak).toBeGreaterThan(1);
   });
 
-  it('процесс завершился (ENOENT, ESRCH) или не виден (EACCES, EPERM) — пропущен; cmdline недоступен — имя из stat', async () => {
+  it('a process exited (ENOENT, ESRCH) or is not visible (EACCES, EPERM) — skipped; cmdline unavailable — the name from stat', async () => {
     fakeProc([2, 3, 4, 5, 6], (path) =>
       path === '/proc/2/stat'
         ? errno('ENOENT')
@@ -73,7 +73,7 @@ describe('readProcTable (подделка /proc)', () => {
     expect((await readProcTable()).map((row) => [row.pid, row.command])).toEqual([[6, 'node (x)']]);
   });
 
-  it('прочие ошибки чтения (EMFILE) — отказ, а не молча потерянный процесс', async () => {
+  it('other read errors (EMFILE) are a refusal, not a silently lost process', async () => {
     fakeProc([2, 3], (path) => (path === '/proc/3/stat' ? errno('EMFILE') : undefined));
     await expect(readProcTable()).rejects.toMatchObject({ code: 'EMFILE' });
   });

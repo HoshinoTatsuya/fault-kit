@@ -3,30 +3,30 @@ import { createHook, executionAsyncResource } from 'node:async_hooks';
 import { REAL_TIMERS } from './real-timers';
 
 /**
- * Наблюдение за окном-событием: прошло ли с начала хотя бы ДВА оборота цикла
- * событий и чем была последняя макрозадача — оборотом цикла (`setImmediate`,
- * `nextTick`) или вводом-выводом/таймером.
+ * Watching an event window: whether at least TWO turns of the event loop have passed since the start
+ * and what the last macrotask was — a loop turn (`setImmediate`,
+ * `nextTick`) or I/O/a timer.
  *
- * Окно, которое закрыл сам цикл (свидетель — `nextTurn()` или два
- * `setImmediate`) раньше двух оборотов, — не окно для работы с сетью: сервер
- * в том же процессе читает запрос в одной фазе опроса, клиент читает ответ
- * не раньше следующей. Свидетель, разрешённый ВВОДОМ-ВЫВОДОМ (ответ процесса
- * вне этого, строка из трубы), — настоящий обмен, даже если он уложился в
- * один оборот: такое окно принимается.
+ * A window that the loop itself closed (the witness is `nextTurn()` or two
+ * `setImmediate`) earlier than two turns is not a window for network work: a server
+ * in the same process reads a request in one poll phase, the client reads the reply
+ * no earlier than in the next one. A witness resolved by I/O (an answer of a process
+ * outside this one, a line from a pipe) is a real exchange even if it fit into
+ * one turn: such a window is accepted.
  *
- * Тип ресурса, созданного во время наблюдения, известен из `init`; у
- * созданного раньше (свидетель `nextTurn()`, вычисленный до вызова) — по
- * самому ресурсу: `Immediate` — оборот; реакции обещаний и `nextTick` (он
- * хранит колбэк в объекте-литерале) — не макрозадачи и последнюю не меняют:
- * поток, получивший данные из трубы, отдаёт их через `nextTick`, и это всё
- * ещё ввод-вывод; остальное — ввод-вывод и таймеры.
+ * The type of a resource created during the watch is known from `init`; for one
+ * created earlier (a `nextTurn()` witness computed before the call) — from
+ * the resource itself: `Immediate` is a turn; promise reactions and `nextTick` (it
+ * keeps the callback in an object literal) are not macrotasks and do not change the last one:
+ * a stream that got data from a pipe hands it over through `nextTick`, and that is still
+ * I/O; the rest is I/O and timers.
  */
 export const watchTurns = (): { closedByLoopEarly(): boolean; stop(): void } => {
   const types = new Map<number, string>();
   let spanned = false;
   let lastLoopOnly = true;
   let second: NodeJS.Immediate | undefined;
-  /** Вид колбэка: макрозадача-оборот, макрозадача ввода-вывода или таймера, либо не макрозадача вовсе. */
+  /** The callback kind: a turn macrotask, an I/O or timer macrotask, or not a macrotask at all. */
   const kindOf = (asyncId: number): 'loop' | 'io' | 'micro' => {
     const type = types.get(asyncId);
     if (type !== undefined) {

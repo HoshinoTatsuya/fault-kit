@@ -2,8 +2,8 @@ import type { PgPool } from './pg-pool.type';
 import type { Queryable } from './queryable.type';
 
 /**
- * Выполнить работу на ОДНОМ соединении: у пула — взятом из него на всё время
- * работы, у соединения (`Client`, `PoolClient`) — на нём самом.
+ * Run work on ONE connection: for a pool — one taken from it for the whole
+ * work, for a connection (`Client`, `PoolClient`) — on it itself.
  */
 export const withOneConnection = async <T>(
   connection: Queryable | PgPool,

@@ -3,13 +3,13 @@ import type { Readable } from 'node:stream';
 import { LineReader } from './line-reader';
 
 /**
- * Первая непрочитанная строка потока, подходящая под образец (подстрока или
- * регулярное выражение), — событие «процесс дошёл до этого места» вместо
- * паузы на время. Все вызовы для одного потока идут через ОДИН читатель с
- * буфером (`LineReader.of`): последовательные ожидания видят строки,
- * пришедшие между ними или тем же куском. Строки, пришедшие ДО первого
- * вызова для потока, не видны — подписываться до того, как строка может
- * появиться. Поток закончился раньше — отказ с последними строками.
+ * The first unread line of a stream matching the pattern (a substring or
+ * a regular expression) — the event "the process reached this point" instead of
+ * a timed pause. All calls for one stream go through ONE reader with
+ * a buffer (`LineReader.of`): consecutive waits see lines
+ * that arrived between them or in the same chunk. Lines that arrived BEFORE the first
+ * call for the stream are not visible — subscribe before the line can
+ * appear. The stream ended earlier — a refusal with the last lines.
  */
 export const waitForLine = (stream: Readable, match: string | RegExp): Promise<string> =>
   LineReader.of(stream).waitFor(match);

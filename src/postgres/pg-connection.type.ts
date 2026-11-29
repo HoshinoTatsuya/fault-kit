@@ -1,4 +1,4 @@
 import type { ClientConfig } from 'pg';
 
-/** Адрес (строка подключения) или настройки `pg.Client`. Держатель открывает по нему СВОЁ соединение. */
+/** An address (a connection string) or `pg.Client` options. The holder opens ITS OWN connection with it. */
 export type PgConnection = string | ClientConfig;

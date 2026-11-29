@@ -1,9 +1,9 @@
 import type { Readable } from 'node:stream';
 
 /**
- * Копить весь текст потока UTF-8. `setEncoding` декодирует потоково: символ,
- * разрезанный границей куска, не превращается в два `�` (что даёт
- * `chunk.toString()` на каждом куске). Возвращает чтение накопленного.
+ * Accumulate the whole text of a UTF-8 stream. `setEncoding` decodes in a streaming way: a character
+ * cut by a chunk boundary does not turn into two `�` (which is what
+ * `chunk.toString()` on each chunk gives). Returns a reader of what has accumulated.
  */
 export const collectText = (stream: Readable): (() => string) => {
   let text = '';

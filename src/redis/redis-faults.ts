@@ -7,19 +7,19 @@ import { RedisPause } from './redis-pause';
 import type { RedisPauseMode } from './redis-pause-mode.type';
 
 /**
- * Отказы сервера Redis через административное соединение: пауза всех
- * клиентов и обрыв выбранных. Соединение `admin` — отдельное от проверяемого
- * клиента: оно само не обрывается и в фильтр не попадает.
+ * Redis server failures through an administrative connection: a pause of all
+ * clients and breaking selected ones. The `admin` connection is separate from the client
+ * under test: it is not broken itself and does not get into the filter.
  */
 export class RedisFaults {
   public constructor(private readonly _admin: RedisCommander) {}
 
   /**
-   * `CLIENT PAUSE ms mode`: сервер жив, соединения открыты, команды не
-   * исполняются — так выглядит долгий fork для снимка, failover, перегруз.
-   * Режим обязателен: `all` останавливает и само административное
-   * соединение, досрочно не снимается (`unpause()` и `await using` ждут всю
-   * паузу); `write` снимается сразу (см. `REDIS_PAUSE_MODE`).
+   * `CLIENT PAUSE ms mode`: the server is alive, connections are open, commands are not
+   * executed — this is what a long fork for a snapshot, a failover, an overload look like.
+   * The mode is required: `all` also stops the administrative
+   * connection itself and cannot be lifted early (`unpause()` and `await using` wait for the whole
+   * pause); `write` is lifted right away (see `REDIS_PAUSE_MODE`).
    */
   public async pause(ms: number, mode: RedisPauseMode): Promise<RedisPause> {
     assertPauseArgs(ms, mode);
@@ -28,15 +28,15 @@ export class RedisFaults {
   }
 
   /**
-   * Оборвать клиентов, подходящих под фильтр (`CLIENT KILL ID` каждому), —
-   * как рестарт сервера или сброс соединений балансировщиком. Возвращает id
-   * оборванных по возрастанию. Административное соединение не обрывается
-   * никогда: `CLIENT KILL ID` по умолчанию `SKIPME yes`, сервер сам не
-   * убивает вызывающего (своя проверка рядом была бы вторым рубежом, который
-   * не отличить мутацией, — спека проверяет поведение сервера). Пустой
-   * фильтр и пустая строка в условии — отказ: «оборвать всех» пишется
-   * условием явно. `ip` — без порта; IPv6 — с квадратными скобками или без
-   * (`'::1'` и `'[::1]'`), `addr` — как печатает `CLIENT LIST`
+   * Break clients matching the filter (`CLIENT KILL ID` for each) —
+   * like a server restart or a balancer resetting connections. Returns the ids of
+   * the broken ones in ascending order. The administrative connection is never
+   * broken: `CLIENT KILL ID` defaults to `SKIPME yes`, the server itself does not
+   * kill the caller (our own check next to it would be a second barrier that cannot
+   * be told apart by a mutation — the spec checks the server's behaviour). An empty
+   * filter and an empty string in a condition are a refusal: "break everyone" is written
+   * explicitly as a condition. `ip` — without a port; IPv6 — with square brackets or without
+   * (`'::1'` and `'[::1]'`), `addr` — as `CLIENT LIST` prints it
    * (`[::1]:59086`).
    */
   public async killClients(filter: RedisClientFilter): Promise<readonly number[]> {
@@ -45,7 +45,7 @@ export class RedisFaults {
         (condition) => condition === undefined,
       )
     ) {
-      throw new TypeError('фильтр клиентов пуст: задайте id, name, addr, ip или libName');
+      throw new TypeError('the client filter is empty: set id, name, addr, ip or libName');
     }
     for (const [field, value] of Object.entries({
       name: filter.name,
@@ -54,27 +54,27 @@ export class RedisFaults {
       libName: filter.libName,
     })) {
       if (value !== undefined && (typeof value !== 'string' || value === '')) {
-        // Пустая строка — не условие: name '' совпал бы со всеми безымянными клиентами, то есть почти со всеми.
-        throw new TypeError(`${field} — непустая строка, получено ${JSON.stringify(value)}`);
+        // An empty string is not a condition: name '' would match all unnamed clients, that is, almost all of them.
+        throw new TypeError(`${field} must be a non-empty string, got ${JSON.stringify(value)}`);
       }
     }
-    // IPv6 можно задать и в скобках, как его печатает CLIENT LIST.
+    // IPv6 can also be given in brackets, as CLIENT LIST prints it.
     const ip = filter.ip === undefined ? undefined : hostOf(`${filter.ip}:0`);
     const ids =
       filter.id === undefined ? undefined : typeof filter.id === 'number' ? [filter.id] : [...filter.id];
     if (ids !== undefined && (ids.length === 0 || !ids.every((id) => Number.isSafeInteger(id) && id >= 1))) {
       throw new TypeError(
-        `id клиентов — непустой список целых положительных, получено ${JSON.stringify(filter.id)}`,
+        `client ids must be a non-empty list of positive integers, got ${JSON.stringify(filter.id)}`,
       );
     }
     const clients = parseClientList(String(await this._admin.call('CLIENT', 'LIST')));
     const malformed = clients.filter((client) => !/^\d+$/.test(client.id ?? ''));
     if (malformed.length > 0) {
-      throw new Error(`CLIENT LIST вернул строку без числового id: ${JSON.stringify(malformed[0])}`);
+      throw new Error(`CLIENT LIST returned a line without a numeric id: ${JSON.stringify(malformed[0])}`);
     }
     if (filter.libName !== undefined && clients.some((client) => !('lib-name' in client))) {
       throw new Error(
-        'сервер не сообщает lib-name клиентов (Redis старше 7.2): фильтр по libName молча не нашёл бы никого',
+        "the server does not report the clients' lib-name (Redis older than 7.2): a filter by libName would silently find nobody",
       );
     }
     const victims = clients

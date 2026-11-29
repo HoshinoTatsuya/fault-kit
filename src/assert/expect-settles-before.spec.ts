@@ -2,7 +2,7 @@ import { expectSettlesBefore } from './expect-settles-before';
 import { FaultAssertionError } from './fault-assertion.error';
 import { nextTurn } from './next-turn';
 
-/** Работа, которая разрешается значением после `turns` оборотов цикла. */
+/** Work that resolves with a value after `turns` loop turns. */
 const afterTurns = async <T>(turns: number, value: T): Promise<T> => {
   for (let index = 0; index < turns; index += 1) {
     await nextTurn();
@@ -13,38 +13,38 @@ const afterTurns = async <T>(turns: number, value: T): Promise<T> => {
 const never = new Promise<never>(() => undefined);
 
 describe('expectSettlesBefore', () => {
-  it('работа раньше события-дедлайна — её значение', async () => {
-    await expect(expectSettlesBefore(afterTurns(2, 'готово'), afterTurns(20, 'дедлайн'))).resolves.toBe(
-      'готово',
+  it('the work before the deadline event — its value', async () => {
+    await expect(expectSettlesBefore(afterTurns(2, 'done'), afterTurns(20, 'deadline'))).resolves.toBe(
+      'done',
     );
   });
 
-  it('событие-дедлайн раньше работы — FaultAssertionError с меткой', async () => {
-    const result = expectSettlesBefore(never, afterTurns(2, 'дедлайн'), 'захват слота');
+  it('the deadline event before the work — FaultAssertionError with the label', async () => {
+    const result = expectSettlesBefore(never, afterTurns(2, 'deadline'), 'slot acquire');
     await expect(result).rejects.toBeInstanceOf(FaultAssertionError);
-    await expect(expectSettlesBefore(never, Promise.resolve(), 'захват слота')).rejects.toThrow(
-      'захват слота: не завершилась до дедлайна',
+    await expect(expectSettlesBefore(never, Promise.resolve(), 'slot acquire')).rejects.toThrow(
+      'slot acquire: did not settle before the deadline',
     );
     await expect(expectSettlesBefore(never, Promise.resolve())).rejects.toThrow(
-      /^работа: не завершилась до дедлайна$/,
+      /^work: did not settle before the deadline$/,
     );
   });
 
-  it('обороты: работа за 3 оборота укладывается в 6 и не укладывается в 1', async () => {
+  it('turns: work of 3 turns fits into 6 and does not fit into 1', async () => {
     await expect(expectSettlesBefore(afterTurns(3, 'a'), { turns: 6 })).resolves.toBe('a');
     await expect(expectSettlesBefore(afterTurns(3, 'b'), { turns: 1 })).rejects.toBeInstanceOf(
       FaultAssertionError,
     );
   });
 
-  it('обороты: граница точная — работа за N оборотов укладывается в N и не укладывается в N-1', async () => {
-    await expect(expectSettlesBefore(afterTurns(4, 'ровно'), { turns: 4 })).resolves.toBe('ровно');
-    await expect(expectSettlesBefore(afterTurns(4, 'поздно'), { turns: 3 })).rejects.toBeInstanceOf(
+  it('turns: the boundary is exact — work of N turns fits into N and does not fit into N-1', async () => {
+    await expect(expectSettlesBefore(afterTurns(4, 'exactly'), { turns: 4 })).resolves.toBe('exactly');
+    await expect(expectSettlesBefore(afterTurns(4, 'late'), { turns: 3 })).rejects.toBeInstanceOf(
       FaultAssertionError,
     );
   });
 
-  it('обороты: окно кончается, как только работа завершилась, а не через все обороты', async () => {
+  it('turns: the window ends as soon as the work settled, not after all the turns', async () => {
     let turnsAfterDone = 0;
     let done = false;
     const counter = (): void => {
@@ -68,7 +68,7 @@ describe('expectSettlesBefore', () => {
     expect(seen).toBeLessThan(5);
   });
 
-  it('обороты: окно кончается и тогда, когда работа ОТКАЗАЛА', async () => {
+  it('turns: the window also ends when the work REJECTED', async () => {
     let turns = 0;
     let counting = true;
     const counter = (): void => {
@@ -78,7 +78,7 @@ describe('expectSettlesBefore', () => {
       }
     };
     setImmediate(counter);
-    const failure = new Error('отказ');
+    const failure = new Error('refusal');
     await expect(
       expectSettlesBefore(
         afterTurns(1, null).then(() => {
@@ -91,52 +91,54 @@ describe('expectSettlesBefore', () => {
     expect(turns).toBeLessThan(10);
   });
 
-  it('работа отказала раньше дедлайна — её отказ как есть', async () => {
-    const failure = new Error('отказ работы');
+  it('the work rejected before the deadline — its refusal as is', async () => {
+    const failure = new Error('the work refusal');
     await expect(expectSettlesBefore(Promise.reject(failure), never)).rejects.toBe(failure);
   });
 
-  it('отказ обещания-дедлайна — тоже наступление дедлайна, причина в тексте', async () => {
-    const result = expectSettlesBefore(never, Promise.reject(new Error('свидетель упал')));
+  it('a rejection of the deadline promise also means the deadline came, the reason is in the text', async () => {
+    const result = expectSettlesBefore(never, Promise.reject(new Error('the witness failed')));
     await expect(result).rejects.toBeInstanceOf(FaultAssertionError);
-    await expect(expectSettlesBefore(never, Promise.reject(new Error('свидетель упал')))).rejects.toThrow(
-      'не завершилась до дедлайна (свидетель-дедлайн отклонена: свидетель упал)',
+    await expect(expectSettlesBefore(never, Promise.reject(new Error('the witness failed')))).rejects.toThrow(
+      'did not settle before the deadline (deadline witness rejected: the witness failed)',
     );
   });
 
   /**
-   * Ноль оборотов — «без единой макрозадачи»: уже разрешённое обещание и
-   * цепочка микрозадач укладываются. Прежде состояние читалось синхронно, до
-   * опустошения очереди микрозадач, и окно { turns: 0 } не видело даже
+   * Zero turns means "without a single macrotask": an already resolved promise and
+   * a chain of microtasks fit. Previously the state was read synchronously, before
+   * the microtask queue was drained, and the window { turns: 0 } did not see even
    * `Promise.resolve()`.
    */
-  it('обороты: { turns: 0 } — работа на одних микрозадачах укладывается, за один оборот — нет', async () => {
-    await expect(expectSettlesBefore(Promise.resolve('сразу'), { turns: 0 })).resolves.toBe('сразу');
-    let chain: Promise<string> = Promise.resolve('цепочка');
+  it('turns: { turns: 0 } — work on microtasks alone fits, work of one turn does not', async () => {
+    await expect(expectSettlesBefore(Promise.resolve('right away'), { turns: 0 })).resolves.toBe(
+      'right away',
+    );
+    let chain: Promise<string> = Promise.resolve('chain');
     for (let index = 0; index < 10; index += 1) {
       chain = chain.then((value) => value);
     }
-    await expect(expectSettlesBefore(chain, { turns: 0 })).resolves.toBe('цепочка');
-    await expect(expectSettlesBefore(afterTurns(1, 'поздно'), { turns: 0 })).rejects.toBeInstanceOf(
+    await expect(expectSettlesBefore(chain, { turns: 0 })).resolves.toBe('chain');
+    await expect(expectSettlesBefore(afterTurns(1, 'late'), { turns: 0 })).rejects.toBeInstanceOf(
       FaultAssertionError,
     );
   });
 
-  it('число оборотов — целое неотрицательное', async () => {
+  it('the number of turns is a non-negative integer', async () => {
     await expect(expectSettlesBefore(never, { turns: -1 })).rejects.toThrow(
-      'число оборотов — целое неотрицательное, получено -1',
+      'the number of turns must be a non-negative integer, got -1',
     );
     await expect(expectSettlesBefore(never, { turns: 1.5 })).rejects.toThrow(RangeError);
   });
 
   it.each([1, 2, 3, 8])(
-    'исход, пришедший цепочкой из %i микрозадач ПОСЛЕ события-дедлайна, — опоздал',
+    'an outcome that arrived through a chain of %i microtasks AFTER the deadline event is late',
     async (hops) => {
       let fire: () => void = () => undefined;
       const deadline = new Promise<void>((resolve) => {
         fire = resolve;
       });
-      let work: Promise<string> = deadline.then(() => 'после дедлайна');
+      let work: Promise<string> = deadline.then(() => 'after the deadline');
       for (let index = 1; index < hops; index += 1) {
         work = work.then((value) => value);
       }
@@ -146,7 +148,7 @@ describe('expectSettlesBefore', () => {
     },
   );
 
-  it('исход, случившийся до события в той же очереди микрозадач, — успел', async () => {
+  it('an outcome that happened before the event in the same microtask queue made it', async () => {
     let finish: (value: string) => void = () => undefined;
     let fire: () => void = () => undefined;
     const work = new Promise<string>((resolve) => {
@@ -156,15 +158,15 @@ describe('expectSettlesBefore', () => {
       fire = resolve;
     });
     const result = expectSettlesBefore(work, deadline);
-    finish('раньше');
+    finish('earlier');
     fire();
-    await expect(result).resolves.toBe('раньше');
+    await expect(result).resolves.toBe('earlier');
   });
 
-  it('ленивый thenable исполняется ровно один раз', async () => {
+  it('a lazy thenable runs exactly once', async () => {
     let executions = 0;
     const lazy: PromiseLike<string> = {
-      // biome-ignore lint/suspicious/noThenProperty: проверяется именно ленивый thenable (построитель запроса)
+      // biome-ignore lint/suspicious/noThenProperty: it is exactly a lazy thenable (a query builder) that is checked
       then(onFulfilled, onRejected) {
         executions += 1;
         return afterTurns(1, 'row').then(onFulfilled, onRejected);
@@ -174,21 +176,21 @@ describe('expectSettlesBefore', () => {
     expect(executions).toBe(1);
   });
 
-  it('обещание другого realm (vm): исполняется один раз и засчитывается', async () => {
+  it('a promise of another realm (vm): runs once and counts', async () => {
     const { runInNewContext } = require('node:vm') as typeof import('node:vm');
     let executions = 0;
     const foreign = runInNewContext(
-      'new Promise((resolve) => resolve("из другого realm"))',
+      'new Promise((resolve) => resolve("from another realm"))',
     ) as Promise<string>;
     const counted: PromiseLike<string> = {
-      // biome-ignore lint/suspicious/noThenProperty: считается число вызовов then у обещания другого realm
+      // biome-ignore lint/suspicious/noThenProperty: the number of then calls on a promise of another realm is counted
       then: (onFulfilled, onRejected) => {
         executions += 1;
         return foreign.then(onFulfilled, onRejected);
       },
     };
     expect(foreign instanceof Promise).toBe(false);
-    await expect(expectSettlesBefore(counted, { turns: 5 })).resolves.toBe('из другого realm');
+    await expect(expectSettlesBefore(counted, { turns: 5 })).resolves.toBe('from another realm');
     expect(executions).toBe(1);
   });
 });

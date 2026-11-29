@@ -1,7 +1,7 @@
 /**
- * Размер UDP из записи OPT дополнительной секции, начинающейся с `offset`;
- * `undefined` — записи нет или запрос не той формы. Имена записей — метки или
- * указатель сжатия (2 байта).
+ * The UDP size from the OPT record of the additional section starting at `offset`;
+ * `undefined` — there is no record or the query is of the wrong shape. Record names are labels or
+ * a compression pointer (2 bytes).
  */
 export const optUdpSize = (message: Buffer, start: number): number | undefined => {
   if (message.readUInt16BE(4) !== 1 || message.readUInt16BE(6) !== 0 || message.readUInt16BE(8) !== 0) {

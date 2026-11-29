@@ -1,6 +1,6 @@
 /**
- * Таблица: имя (ищется по `search_path`) или схема и имя. Части берутся как
- * идентификаторы в кавычках: `'public.t'` — таблица с точкой в имени, а не
- * таблица `t` схемы `public`.
+ * A table: a name (looked up by `search_path`) or a schema and a name. The parts are taken as
+ * quoted identifiers: `'public.t'` is a table with a dot in its name, not
+ * the table `t` of the schema `public`.
  */
 export type TableRef = string | { readonly schema: string; readonly name: string };

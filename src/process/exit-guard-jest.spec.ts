@@ -8,14 +8,14 @@ import { LineReader } from './line-reader';
 import { processInfoOf } from './process-info-of';
 
 /**
- * ExitGuard в НАСТОЯЩЕМ jest 30 (только в контейнере, `pnpm run test:process`):
- * спека-фикстура запускает `SigtermIgnorer` и команду за `spawnBehindShell`,
- * не вызывает `close()` и сообщает pid по unix-сокету; затем процесс jest
- * завершается одним из способов, а проверка смотрит, живы ли жертвы.
+ * ExitGuard in a REAL jest 30 (only in a container, `pnpm run test:process`):
+ * a fixture spec starts `SigtermIgnorer` and a command behind `spawnBehindShell`,
+ * does not call `close()` and reports the pids over a unix socket; then the jest process
+ * ends in one of several ways, and the check looks at whether the victims are alive.
  *
- * Внутри jest глобальный `process` — копия, которая не завершается: подписка
- * на неё оставляла жертв живыми при любом выходе. jest-worker снимает
- * невышедший воркер SIGTERM, а не SIGKILL, — по SIGTERM 'exit' не наступает.
+ * Inside jest the global `process` is a copy that does not end: a subscription
+ * to it left the victims alive on any exit. jest-worker removes
+ * a worker that did not exit with SIGTERM, not SIGKILL — on SIGTERM 'exit' does not happen.
  */
 const ROOT = resolve(__dirname, '..', '..');
 const JEST = join(ROOT, 'node_modules', 'jest', 'bin', 'jest.js');
@@ -25,10 +25,10 @@ const FIXTURE = `
 import { connect } from 'node:net';
 import { SigtermIgnorer, spawnBehindShell, waitForLine } from '${ROOT}/src/process';
 
-// Настоящий процесс — из основного realm Node: jest 30.5 отдаёт на getBuiltinModule('node:process') копию.
+// The real process — from Node's main realm: jest 30.5 returns a copy for getBuiltinModule('node:process').
 const realProcess = new (Buffer.constructor as FunctionConstructor)('return process')() as NodeJS.Process;
 
-it('оставляет процессы без close()', async () => {
+it('leaves processes without close()', async () => {
   const ignorer = SigtermIgnorer.start();
   await ignorer.ready;
   const wrapped = spawnBehindShell(process.execPath, ['-e', "console.log('pid', process.pid); setInterval(() => {}, 1e9)"], {
@@ -38,7 +38,7 @@ it('оставляет процессы без close()', async () => {
   const report = { runner: realProcess.pid, ignorer: ignorer.pid, command: Number(line.split(' ')[1]) };
   const socket = connect(process.env.FK_SOCKET as string);
   if (process.env.FK_FOREIGN === '1') {
-    // Чужой обработчик SIGTERM: решает он — сообщает, живы ли жертвы в момент сигнала, и выходит сам.
+    // A foreign SIGTERM handler: it decides — it reports whether the victims are alive at the moment of the signal and exits itself.
     realProcess.on('SIGTERM', () => {
       const alive = [ignorer.pid, report.command].map((pid) => { if (!(pid > 1)) { return false; } try { realProcess.kill(pid, 0); return true; } catch { return false; } });
       socket.end(JSON.stringify({ atSignal: alive }) + '\\n', () => realProcess.exit(7));
@@ -133,7 +133,7 @@ const startJest = (files: readonly string[], args: readonly string[], env: Recor
       join(dir, 'jest.config.js'),
       '--ci',
       '--no-watchman',
-      // Свой кэш на каждый запуск: по замерам прошлого запуска jest решил бы «быстро — в одном процессе».
+      // A cache of its own for each run: by the measurements of the previous run jest would decide "fast — in one process".
       `--cacheDirectory=${join(dir, `cache-${runs}`)}`,
       ...args,
       ...files.map((file) => join(dir, file)),
@@ -166,7 +166,7 @@ const startJest = (files: readonly string[], args: readonly string[], env: Recor
   };
 };
 
-/** Жив ли процесс: зомби и отсутствующий — мёртв. После выхода jest жертва, получившая SIGKILL, умирает за доли секунды. */
+/** Whether a process is alive: a zombie and an absent one are dead. After jest exits a victim that got SIGKILL dies within fractions of a second. */
 const aliveAfterRunner = async (pid: number): Promise<boolean> => {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const info = await processInfoOf(pid);
@@ -186,7 +186,7 @@ const victimsAlive = async (reports: readonly Report[]): Promise<boolean[]> => {
   return alive;
 };
 
-/** Если проверка упала — не оставить жертв жить дальше в контейнере. */
+/** If the check failed — do not leave the victims alive in the container. */
 const killLeftovers = (reports: readonly Report[]): void => {
   for (const report of reports) {
     for (const pid of [report.ignorer, report.command]) {
@@ -194,20 +194,20 @@ const killLeftovers = (reports: readonly Report[]): void => {
         try {
           process.kill(pid, 'SIGKILL');
         } catch {
-          // уже мёртв
+          // already dead
         }
       }
     }
   }
 };
 
-describe('ExitGuard в настоящем jest 30', () => {
-  it('в одном процессе, штатный выход (--forceExit): жертвы мертвы', async () => {
+describe('ExitGuard in a real jest 30', () => {
+  it('in one process, a normal exit (--forceExit): the victims are dead', async () => {
     const run = startJest(['a.fixture.ts'], ['--runInBand', '--forceExit'], {});
     const reports = await run.reports(1);
     try {
       const exit = await run.exited;
-      // Вывод jest — только в тексте отказа: при исправном прогоне сравнивается один исход.
+      // The jest output only goes into the refusal text: on a correct run a single outcome is compared.
       expect(exit.code === 0 ? exit : { ...exit, stderr: run.stderr() }).toEqual({ code: 0, signal: null });
       expect(reports.map((report) => report.runner)).toEqual([run.child.pid]);
       expect(await victimsAlive(reports)).toEqual([false, false]);
@@ -216,14 +216,14 @@ describe('ExitGuard в настоящем jest 30', () => {
     }
   }, 60000);
 
-  it('в воркерах jest (2 файла, 2 воркера), штатный конец прогона: жертвы мертвы', async () => {
+  it('in jest workers (2 files, 2 workers), a normal end of the run: the victims are dead', async () => {
     const run = startJest(['a.fixture.ts', 'b.fixture.ts'], ['--maxWorkers=2', '--forceExit'], {});
     const reports = await run.reports(2);
     try {
       const exit = await run.exited;
-      // Вывод jest — только в тексте отказа: при исправном прогоне сравнивается один исход.
+      // The jest output only goes into the refusal text: on a correct run a single outcome is compared.
       expect(exit.code === 0 ? exit : { ...exit, stderr: run.stderr() }).toEqual({ code: 0, signal: null });
-      // Жертвы запускали воркеры, а не основной процесс jest.
+      // The victims were started by the workers, not by the main jest process.
       expect(reports.map((report) => report.runner === run.child.pid)).toEqual([false, false]);
       expect(await victimsAlive(reports)).toEqual([false, false, false, false]);
     } finally {
@@ -232,7 +232,7 @@ describe('ExitGuard в настоящем jest 30', () => {
   }, 60000);
 
   it.each([['SIGTERM' as const], ['SIGINT' as const]])(
-    'процесс jest получил %s посреди спеки: жертвы мертвы, процесс завершён тем же сигналом',
+    'the jest process got %s in the middle of a spec: the victims are dead, the process ended with the same signal',
     async (signal) => {
       const run = startJest(['a.fixture.ts'], ['--runInBand'], { FK_BLOCK: '1' });
       const reports = await run.reports(1);
@@ -247,7 +247,7 @@ describe('ExitGuard в настоящем jest 30', () => {
     60000,
   );
 
-  it('чужой обработчик SIGTERM: в момент сигнала жертвы живы (решает он), после его выхода — мертвы', async () => {
+  it('a foreign SIGTERM handler: at the moment of the signal the victims are alive (it decides), after it exits — dead', async () => {
     const run = startJest(['a.fixture.ts'], ['--runInBand'], { FK_BLOCK: '1', FK_FOREIGN: '1' });
     const reports = await run.reports(1);
     try {

@@ -1,4 +1,4 @@
-/** Ожидание строки в `LineReader`. */
+/** A wait for a line in `LineReader`. */
 export interface LineWaiter {
   readonly match: string | RegExp;
   matches(line: string): boolean;

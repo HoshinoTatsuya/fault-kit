@@ -4,31 +4,31 @@ import { StringDecoder } from 'node:string_decoder';
 import type { LineWaiter } from './line-waiter.type';
 
 /**
- * Один читатель строк на поток — с буфером. Читатель подписывается на поток
- * при создании и читает его до конца: строки, пришедшие между двумя
- * ожиданиями или тем же куском, что и совпавшая, не теряются (прежний
- * `waitForLine` подписывался на каждое ожидание отдельно и терял всё, что
- * пришло после совпавшей строки).
+ * One line reader per stream — with a buffer. The reader subscribes to the stream
+ * on creation and reads it to the end: lines that arrived between two
+ * waits or in the same chunk as the matched one are not lost (the old
+ * `waitForLine` subscribed for each wait separately and lost everything that
+ * came after the matched line).
  *
- * `waitFor(образец)` — курсор: ищет среди НЕпрочитанных строк, совпавшую и
- * все строки до неё считает прочитанными. Ожидания, поставленные
- * одновременно, обслуживаются в порядке постановки. `onLine` — наблюдатель
- * каждой строки, ничего не потребляющий.
+ * `waitFor(pattern)` is a cursor: it searches among UNread lines and counts the matched one and
+ * all lines before it as read. Waits set at the same time
+ * are served in the order they were set. `onLine` is an observer of
+ * each line that consumes nothing.
  *
- * Поток закончился, закрыт без ошибки (`destroy()`) или уже закончился до
- * создания читателя — ожидания без совпадения (и новые) получают отказ с
- * последними строками; ошибка потока — отказ с ней. Строки — по `\n`,
- * завершающий `\r` (CRLF) снимается. Непрочитанных строк держится не больше
- * `maxUnread` (10 000): старейшие сверх потолка отбрасываются, и отказ
- * ожидания говорит, сколько.
+ * The stream ended, was closed without an error (`destroy()`) or had already ended before
+ * the reader was created — waits without a match (and new ones) get a refusal with
+ * the last lines; a stream error — a refusal with it. Lines are split by `\n`,
+ * a trailing `\r` (CRLF) is removed. No more than `maxUnread` (10 000) unread lines are
+ * kept: the oldest ones above the ceiling are dropped, and the wait refusal
+ * says how many.
  *
- * Байты декодируются как UTF-8 потоково (`StringDecoder`): символ, разрезанный
- * границей куска трубы (64 КиБ), собирается из двух кусков, а не превращается
- * в два `�`. Хвост без перевода строки копится кусками и склеивается один раз,
- * когда строка закончилась: длинная строка — линейная работа, а не квадратичная.
+ * Bytes are decoded as UTF-8 in a streaming way (`StringDecoder`): a character cut
+ * by a pipe chunk boundary (64 KiB) is assembled from two chunks instead of turning
+ * into two `�`. A tail without a newline is accumulated in chunks and joined once,
+ * when the line ends: a long line is linear work, not quadratic.
  */
 export class LineReader {
-  /** Потолок непрочитанных строк: болтливый процесс без ожиданий не растит память без конца. */
+  /** The ceiling of unread lines: a chatty process without waits does not grow memory endlessly. */
   public static readonly maxUnread = 10_000;
   private static readonly _byStream = new WeakMap<Readable, LineReader>();
   private readonly _unread: string[] = [];
@@ -42,21 +42,21 @@ export class LineReader {
 
   private constructor(stream: Readable) {
     stream.on('data', (chunk: Buffer | string) => {
-      // Поток с setEncoding отдаёт уже декодированные строки; байты — через декодер.
+      // A stream with setEncoding gives already decoded strings; bytes go through the decoder.
       this._consume(typeof chunk === 'string' ? chunk : this._decoder.write(chunk));
     });
-    stream.on('end', () => this._close(new Error('поток закончился')));
+    stream.on('end', () => this._close(new Error('the stream ended')));
     stream.on('error', (error: Error) => this._finish(error));
-    // Уничтоженный без ошибки поток (`destroy()`) шлёт только 'close': без него
-    // ожидания не кончались бы никогда. После 'end'/'error' — уже закончено.
-    stream.on('close', () => this._close(new Error('поток закрыт')));
+    // A stream destroyed without an error (`destroy()`) sends only 'close': without it
+    // the waits would never end. After 'end'/'error' it is already finished.
+    stream.on('close', () => this._close(new Error('the stream was closed')));
     if (stream.readableEnded || stream.destroyed) {
-      // Конец уже наступил до подписки: событий больше не будет.
-      this._finish(new Error('поток закончился до подписки'));
+      // The end has already come before the subscription: there will be no more events.
+      this._finish(new Error('the stream ended before the subscription'));
     }
   }
 
-  /** Последняя неполная строка — тоже строка; затем отказ всем ожиданиям. */
+  /** The last incomplete line is a line too; then a refusal to all waits. */
   private _close(cause: Error): void {
     if (this._finished !== undefined) {
       return;
@@ -69,7 +69,7 @@ export class LineReader {
     this._finish(cause);
   }
 
-  /** Читатель потока: первый вызов создаёт его и подписывает на поток, следующие возвращают тот же. */
+  /** The stream's reader: the first call creates it and subscribes it to the stream, the following ones return the same. */
   public static of(stream: Readable): LineReader {
     let reader = LineReader._byStream.get(stream);
     if (reader === undefined) {
@@ -79,13 +79,13 @@ export class LineReader {
     return reader;
   }
 
-  /** Первая непрочитанная строка, подходящая под образец (подстрока или регулярное выражение). */
+  /** The first unread line matching the pattern (a substring or a regular expression). */
   public waitFor(match: string | RegExp): Promise<string> {
     if (match === '') {
-      // Пустая подстрока входит в любую строку: такое ожидание «совпадает» с первой же строкой вывода.
-      return Promise.reject(new TypeError('образец строки пуст: он совпал бы с любой строкой'));
+      // An empty substring is contained in any line: such a wait "matches" the very first line of output.
+      return Promise.reject(new TypeError('the line pattern is empty: it would match any line'));
     }
-    // Без флагов g и y: у такого выражения `test` помнит lastIndex, и одна и та же строка совпадала бы через раз.
+    // Without the g and y flags: for such an expression `test` remembers lastIndex, and the same line would match every other time.
     const pattern =
       typeof match === 'string' ? match : new RegExp(match.source, match.flags.replaceAll(/[gy]/g, ''));
     const matches = (line: string): boolean =>
@@ -100,7 +100,7 @@ export class LineReader {
     return new Promise<string>((resolve, reject) => this._waiters.push({ match, matches, resolve, reject }));
   }
 
-  /** Наблюдать каждую строку (ничего не потребляет); возвращает отписку. */
+  /** Observe each line (consumes nothing); returns an unsubscribe function. */
   public onLine(listener: (line: string) => void): () => void {
     this._listeners.add(listener);
     return () => this._listeners.delete(listener);
@@ -152,10 +152,9 @@ export class LineReader {
   }
 
   private _failure(match: string | RegExp, cause: Error): Error {
-    const dropped =
-      this._dropped > 0 ? `; непрочитанных строк отброшено сверх потолка: ${this._dropped}` : '';
+    const dropped = this._dropped > 0 ? `; unread lines dropped above the ceiling: ${this._dropped}` : '';
     return new Error(
-      `${cause.message} без строки ${String(match)}; последние: ${this._recent.join(' | ')}${dropped}`,
+      `${cause.message} without a line ${String(match)}; last: ${this._recent.join(' | ')}${dropped}`,
       { cause },
     );
   }

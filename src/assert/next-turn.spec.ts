@@ -1,12 +1,12 @@
 import { nextTurn } from './next-turn';
 
 /**
- * На `nextTurn` построены окна из оборотов и вспомогательные функции спек.
- * Если он перестанет уступать циклу (`() => undefined`, микрозадача), спеки
- * оборотов останутся зелёными, ничего не проверяя: эта спека — их опора.
+ * Windows of turns and spec helper functions are built on `nextTurn`.
+ * If it stops yielding to the loop (`() => undefined`, a microtask), the turn
+ * specs stay green while checking nothing: this spec is their foundation.
  */
 describe('nextTurn', () => {
-  it('пропускает макрозадачу, поставленную до вызова, — это оборот цикла, а не микрозадача', async () => {
+  it('it lets through a macrotask set before the call — it is a loop turn, not a microtask', async () => {
     let ran = false;
     setImmediate(() => {
       ran = true;
@@ -15,11 +15,11 @@ describe('nextTurn', () => {
     expect(ran).toBe(true);
   });
 
-  it('микрозадачи, поставленные после вызова, выполняются раньше его разрешения', async () => {
+  it('microtasks set after the call run before it resolves', async () => {
     const order: string[] = [];
-    const turn = nextTurn().then(() => order.push('оборот'));
-    void Promise.resolve().then(() => order.push('микрозадача'));
+    const turn = nextTurn().then(() => order.push('turn'));
+    void Promise.resolve().then(() => order.push('microtask'));
     await turn;
-    expect(order).toEqual(['микрозадача', 'оборот']);
+    expect(order).toEqual(['microtask', 'turn']);
   });
 });

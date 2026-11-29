@@ -2,21 +2,21 @@ import type { DnsQuery } from './dns-query.type';
 import { optUdpSize } from './opt-udp-size';
 
 /**
- * Разобрать запрос DNS (RFC 1035 §4.1): заголовок, первый вопрос и, если
- * есть, запись OPT (EDNS0, RFC 6891) в дополнительной секции (на любом месте) —
- * из неё размер UDP-ответа, который примет клиент (не меньше 512). OPT ищется,
- * только когда вопрос один, а секций ответа и полномочий нет (форма запроса):
- * иначе 512. Запрос без вопроса (QDCOUNT 0) разборчив — сервер ответит FORMERR. Метки имени — без
- * сжатия (в вопросе запроса его не шлют), указатель — отказ разбора.
- * Неразборчивый запрос — `undefined`: сервер оставит его без ответа и не
- * посчитает.
+ * Parse a DNS query (RFC 1035 §4.1): the header, the first question and, if
+ * present, an OPT record (EDNS0, RFC 6891) in the additional section (in any position) —
+ * from it the size of the UDP answer the client accepts (no less than 512). OPT is searched for
+ * only when there is one question and there are no answer and authority sections (the query shape):
+ * otherwise 512. A query without a question (QDCOUNT 0) is parsable — the server answers FORMERR. Name labels are without
+ * compression (it is not sent in a query's question), a pointer is a parse refusal.
+ * An unparsable query is `undefined`: the server leaves it without an answer and does not
+ * count it.
  */
 export const parseDnsQuery = (message: Buffer): DnsQuery | undefined => {
   if (message.length < 12) {
     return undefined;
   }
   if (message.readUInt16BE(4) === 0) {
-    // Запрос без вопроса разборчив: сервер ответит FORMERR без секции вопроса.
+    // A query without a question is parsable: the server answers FORMERR without a question section.
     return {
       id: message.readUInt16BE(0),
       flags: message.readUInt16BE(2),

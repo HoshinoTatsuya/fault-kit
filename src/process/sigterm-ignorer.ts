@@ -7,14 +7,14 @@ import { signalQuietly } from './signal-quietly';
 import { sigtermIgnorerCommand } from './sigterm-ignorer-command';
 
 /**
- * Запущенный процесс, игнорирующий SIGTERM. `ready` — обработчик стоит, слать
- * можно; `nextTerm()` — событие «ещё один SIGTERM дошёл и проигнорирован»:
- * после него процесс заведомо жив, и проверка «его добили SIGKILL» не
- * зависит от пауз. Процесс умер раньше — `ready` и ожидающие `nextTerm()`
- * получают отказ (а не висят до таймаута теста), `nextTerm()` после смерти —
- * отказ сразу. `close()` — SIGKILL и ожидание выхода. Спека упала, не вызвав
- * `close()`, — процесс добивается при штатном выходе процесса спеки
- * (`ExitGuard`); выход по SIGKILL раннера не перехватывается.
+ * A started process that ignores SIGTERM. `ready` — the handler is installed, signals
+ * can be sent; `nextTerm()` — the event "one more SIGTERM arrived and was ignored":
+ * after it the process is definitely alive, and the check "it was finished off with SIGKILL" does not
+ * depend on pauses. If the process died earlier, `ready` and those waiting in `nextTerm()`
+ * get a refusal (instead of hanging until the test timeout), `nextTerm()` after death is
+ * a refusal right away. `close()` is SIGKILL and waiting for the exit. If a spec failed without calling
+ * `close()`, the process is finished off on a normal exit of the spec process
+ * (`ExitGuard`); an exit by the runner's SIGKILL is not intercepted.
  */
 export class SigtermIgnorer implements AsyncDisposable {
   public readonly ready: Promise<void>;
@@ -26,11 +26,11 @@ export class SigtermIgnorer implements AsyncDisposable {
   private readonly _pid: number;
 
   private constructor(public readonly child: ChildProcess) {
-    // Отказ запуска приходит событием 'error' ПОСЛЕ конструктора: без слушателя он уронил бы процесс спеки.
+    // A spawn failure comes as an 'error' event AFTER the constructor: without a listener it would crash the spec process.
     child.on('error', () => undefined);
     const stdout = child.stdout;
     if (stdout === null || child.pid === undefined) {
-      throw new Error('процесс не запустился');
+      throw new Error('the process did not start');
     }
     this._pid = child.pid;
     const pid = child.pid;
@@ -42,7 +42,7 @@ export class SigtermIgnorer implements AsyncDisposable {
       markReady = resolve;
       failReady = reject;
     });
-    // Отказ `ready` после смерти виден тому, кто его ждёт; необработанным он не становится.
+    // A `ready` refusal after death is visible to whoever waits for it; it does not become unhandled.
     this.ready.catch(() => undefined);
     LineReader.of(stdout).onLine((line) => {
       if (line.startsWith('ready ')) {
@@ -58,7 +58,7 @@ export class SigtermIgnorer implements AsyncDisposable {
       }
     });
     const die = (how: string): void => {
-      this._died = new Error(`процесс ${this._pid} завершился (${how}), не дождавшись события`);
+      this._died = new Error(`process ${this._pid} exited (${how}) before the event`);
       failReady(this._died);
       for (const waiter of this._termWaiters) {
         waiter.reject(this._died);
@@ -66,7 +66,7 @@ export class SigtermIgnorer implements AsyncDisposable {
       this._termWaiters.clear();
     };
     this.exited.then(
-      (info) => die(info.signal ?? `код ${info.code}`),
+      (info) => die(info.signal ?? `code ${info.code}`),
       (error: Error) => die(error.message),
     );
   }
@@ -76,17 +76,17 @@ export class SigtermIgnorer implements AsyncDisposable {
     return new SigtermIgnorer(spawn(command, [...args], { stdio: ['ignore', 'pipe', 'ignore'] }));
   }
 
-  /** Снят в конструкторе: запасного значения нет — `-1` для `kill()` означает «все процессы». */
+  /** Taken in the constructor: there is no fallback value — `-1` for `kill()` means "all processes". */
   public get pid(): number {
     return this._pid;
   }
 
-  /** Сколько SIGTERM процесс получил и проигнорировал. */
+  /** How many SIGTERMs the process received and ignored. */
   public get terms(): number {
     return this._terms;
   }
 
-  /** Разрешается, когда счётчик `terms` превысит значение на момент вызова; процесс умер — отказ. */
+  /** Resolves when the `terms` counter exceeds its value at the moment of the call; if the process died — a refusal. */
   public nextTerm(): Promise<void> {
     if (this._died !== undefined) {
       return Promise.reject(this._died);
@@ -96,8 +96,8 @@ export class SigtermIgnorer implements AsyncDisposable {
   }
 
   /**
-   * SIGKILL и ожидание выхода. Уже завершённому (Node подобрал его код)
-   * сигнал не шлётся: его pid мог достаться другому процессу.
+   * SIGKILL and waiting for the exit. An already finished one (Node has reaped its code)
+   * gets no signal: its pid may have gone to another process.
    */
   public close(): Promise<void> {
     this._closing ??= (async () => {

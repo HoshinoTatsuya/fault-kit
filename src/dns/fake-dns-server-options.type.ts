@@ -1,9 +1,9 @@
-/** Где слушать и что отвечать. По умолчанию — свободный порт 127.0.0.1, записей нет (любое имя — NXDOMAIN). */
+/** Where to listen and what to answer. By default — a free 127.0.0.1 port, no records (any name gets NXDOMAIN). */
 export interface FakeDnsServerOptions {
   readonly host?: string;
-  /** 0 — свободный порт, один и тот же для UDP и TCP. 53 — для getaddrinfo в контейнере (см. `dockerDnsArgs`). */
+  /** 0 — a free port, the same one for UDP and TCP. 53 — for getaddrinfo in a container (see `dockerDnsArgs`). */
   readonly port?: number;
-  /** Имя → адреса IPv4/IPv6. Запрос A отдаёт адреса IPv4 имени, AAAA — IPv6. */
+  /** Name → IPv4/IPv6 addresses. An A query returns the name's IPv4 addresses, AAAA — the IPv6 ones. */
   readonly records?: Readonly<Record<string, readonly string[]>>;
   readonly ttlSeconds?: number;
 }

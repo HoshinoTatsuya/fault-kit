@@ -2,11 +2,11 @@ import { PENDING_DNS_QUERIES } from './pending-dns-queries';
 import { SPEC_TIMERS } from './spec-timers';
 
 /**
- * Открытые ресурсы процесса (таймеры, сокеты, серверы, незавершённые запросы
- * `dns.Resolver` — `QUERYWRAP`) мультимножеством «тип → сколько»; таймеры —
- * только заведённые кодом спеки (`SPEC_TIMERS`). Сравнение до и после — проверка «примитив
- * освободил всё»: висящий таймер, сокет или запрос держал бы процесс спеки
- * живым после прогона.
+ * Open resources of the process (timers, sockets, servers, unfinished
+ * `dns.Resolver` queries — `QUERYWRAP`) as a multiset "type → how many"; timers —
+ * only those set up by the spec code (`SPEC_TIMERS`). Comparing before and after is the check "the primitive
+ * released everything": a hanging timer, socket or query would keep the spec process
+ * alive after the run.
  */
 export const activeResources = (): Record<string, number> => {
   const counts: Record<string, number> = {};

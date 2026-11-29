@@ -9,18 +9,18 @@ import { horizonAge } from './horizon-age';
 import { terminateBackends } from './terminate-backends';
 
 /**
- * Под РОЛЬЮ ПРИЛОЖЕНИЯ, без `pg_read_all_stats`: чужие соединения такая роль
- * видит в `pg_stat_activity` без типа и состояния, но с `backend_xmin`.
- * Суперпользователь (адрес спек) этого не показывает — он видит всё.
+ * Under the APPLICATION ROLE, without `pg_read_all_stats`: such a role sees other connections
+ * in `pg_stat_activity` without a type and a state, but with `backend_xmin`.
+ * The superuser (the specs' address) does not show this — it sees everything.
  *
- * - `horizonAge`: держатель снимка чужой роли — держатель (`hidden: true`), а
- *   не «горизонт свободен»;
- * - `terminateBackends`: логический walsender клиентским соединением не
- *   считается ни у суперпользователя, ни у роли с `pg_signal_backend` —
- *   выборка не зависит от прав вызывающего;
- * - явный pid из другой базы — отказ, а не «уже мёртв».
+ * - `horizonAge`: a snapshot holder of another role is a holder (`hidden: true`), not
+ *   "the horizon is free";
+ * - `terminateBackends`: a logical walsender does not count as a client connection
+ *   either for the superuser or for a role with `pg_signal_backend` —
+ *   the selection does not depend on the caller's permissions;
+ * - an explicit pid from another database is a refusal, not "already dead".
  */
-describe('видимость под ролями без pg_read_all_stats', () => {
+describe('visibility under roles without pg_read_all_stats', () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;
   let admin: Client;
   const suffix = randomBytes(4).toString('hex');
@@ -78,7 +78,7 @@ describe('видимость под ролями без pg_read_all_stats', () =
     }
   });
 
-  it('роль вызова действительно не видит тип чужого соединения (предпосылка проверок)', async () => {
+  it("the caller's role really does not see the type of another connection (a precondition of the checks)", async () => {
     const other = await connect(as(roles.holder));
     const app = await connect(as(roles.app));
     const { rows } = await app.query(
@@ -88,7 +88,7 @@ describe('видимость под ролями без pg_read_all_stats', () =
     expect(rows).toEqual([{ backend_type: null, state: null }]);
   });
 
-  it('horizonAge: держатель снимка чужой роли виден роли приложения — hidden, а не «свободно»; после release — свободно', async () => {
+  it('horizonAge: a snapshot holder of another role is visible to the application role — hidden, not "free"; after release — free', async () => {
     const app = await connect(as(roles.app));
     const held = await holdSnapshot(as(roles.holder), { applicationName: `holder-${suffix}` });
     try {
@@ -114,7 +114,7 @@ describe('видимость под ролями без pg_read_all_stats', () =
     expect(await horizonAge(app)).toEqual({ age: 0, holders: [] });
   });
 
-  it('horizonAge: держатель своей же роли — не hidden (двойник)', async () => {
+  it('horizonAge: a holder of the same role is not hidden (a double)', async () => {
     const app = await connect(as(roles.app));
     const held = await holdSnapshot(as(roles.app));
     try {
@@ -126,7 +126,7 @@ describe('видимость под ролями без pg_read_all_stats', () =
     }
   });
 
-  it('terminateBackends: логический walsender не клиентское соединение — одинаково у суперпользователя и у роли без pg_read_all_stats', async () => {
+  it('terminateBackends: a logical walsender is not a client connection — the same for the superuser and for a role without pg_read_all_stats', async () => {
     const round = async (
       caller: Client,
     ): Promise<{ hiddenSeen: number; terminatedIsClient: boolean; walsenderAlive: boolean }> => {
@@ -155,7 +155,7 @@ describe('видимость под ролями без pg_read_all_stats', () =
       };
     };
     expect(await round(admin)).toEqual({ hiddenSeen: 0, terminatedIsClient: true, walsenderAlive: true });
-    // Роль с pg_signal_backend не видит типов обоих соединений (предпосылка) — и снимает то же самое.
+    // A role with pg_signal_backend does not see the types of both connections (a precondition) — and terminates the same.
     expect(await round(await connect(as(roles.signal)))).toEqual({
       hiddenSeen: 2,
       terminatedIsClient: true,
@@ -163,14 +163,14 @@ describe('видимость под ролями без pg_read_all_stats', () =
     });
   });
 
-  it('terminateBackends: явный pid соединения другой базы без database/anyDatabase — отказ, а не пустой список', async () => {
+  it('terminateBackends: an explicit pid of a connection of another database without database/anyDatabase — a refusal, not an empty list', async () => {
     const other = await freshDatabase();
     try {
       const neighbour = await connect({ connectionString: other.url });
       const pid = await pidOf(neighbour);
-      await expect(terminateBackends(admin, { pid })).rejects.toThrow('вне области вызова');
+      await expect(terminateBackends(admin, { pid })).rejects.toThrow('are outside the scope of the call');
       expect(await terminateBackends(admin, { pid, anyDatabase: true })).toEqual([pid]);
-      // Мёртвый pid — просто не в списке: отличать есть от чего.
+      // A dead pid is simply not in the list: there is something to tell it from.
       expect(await terminateBackends(admin, { pid })).toEqual([]);
     } finally {
       await other.drop();
@@ -183,11 +183,13 @@ describe('видимость под ролями без pg_read_all_stats', () =
     ['database', { database: '' }],
     ['state', { state: '' }],
   ])(
-    'terminateBackends: пустая строка в %s — отказ без запросов (node-pg по умолчанию шлёт пустое имя)',
+    'terminateBackends: an empty string in %s — a refusal without queries (node-pg sends an empty name by default)',
     async (field, filter) => {
       const queries: unknown[] = [];
       const spy = { query: async (text: string) => queries.push(text) as never };
-      await expect(terminateBackends(spy as never, filter)).rejects.toThrow(`${field} — непустая строка`);
+      await expect(terminateBackends(spy as never, filter)).rejects.toThrow(
+        `${field} must be a non-empty string`,
+      );
       expect(queries).toEqual([]);
     },
   );

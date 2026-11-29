@@ -10,10 +10,10 @@ import { SigtermIgnorer } from './sigterm-ignorer';
 jest.mock('./list-processes');
 
 /**
- * Уборка `close()` против ПОДДЕЛЬНОЙ таблицы процессов. `process.kill`
- * подменён до каждой проверки: ни один вызов, включая мутантов, не шлёт
- * настоящего сигнала — первое утверждение каждой проверки это и проверяет.
- * Мутации этого кода — только в Linux-контейнере (см. README «Проверка»).
+ * The `close()` cleanup against a FAKE process table. `process.kill`
+ * is substituted before each check: no call, including mutants, sends
+ * a real signal — the first assertion of each check verifies exactly this.
+ * Mutations of this code run only in a Linux container (see "Testing and development" in the README).
  */
 const SHELL = 5000;
 
@@ -27,7 +27,7 @@ const proc = (pid: number, ppid: number, pgid: number, extra: Partial<ProcessInf
   ...extra,
 });
 
-/** Сам процесс спеки и его родитель — в каждой таблице: уборка обязана их видеть и не трогать. */
+/** The spec process itself and its parent are in every table: the cleanup must see them and not touch them. */
 const self = (): ProcessInfo[] => [
   proc(process.pid, process.ppid, process.pid, { command: 'jest' }),
   proc(process.ppid, 1, process.ppid, { command: 'runner' }),
@@ -43,7 +43,7 @@ const fakeShell = (): ChildProcess & { exitCode: number | null; signalCode: Node
     stderr: null,
   }) as unknown as ChildProcess & { exitCode: number | null; signalCode: NodeJS.Signals | null };
 
-describe('ShellWrappedProcess.close: поштучные сигналы только перепроверенным', () => {
+describe('ShellWrappedProcess.close: one-by-one signals only to re-checked ones', () => {
   let kill: jest.SpyInstance;
   let shell: ReturnType<typeof fakeShell>;
   const table = jest.mocked(listProcesses);
@@ -76,7 +76,7 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
   const killed = (): Array<[number, unknown]> =>
     (kill.mock.calls as Array<[number, unknown]>).map(([pid, signal]) => [pid, signal]);
 
-  it('оболочка жива: SIGKILL группе и оболочке, затем члену группы и потомку в своей сессии; чужой не тронут', async () => {
+  it('the shell is alive: SIGKILL to the group and the shell, then to a group member and a descendant in its own session; a foreign one is untouched', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     table.mockResolvedValue([
       ...self(),
@@ -92,7 +92,7 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
       [-SHELL, 'SIGKILL'],
       [SHELL, 'SIGKILL'],
     ]);
-    // 5006 — член группы, уже переподчинённый (не потомок): добит только потому, что группа — наша.
+    // 5006 is a group member already reparented (not a descendant): finished off only because the group is ours.
     expect(calls.slice(2).sort()).toEqual([
       [5001, 'SIGKILL'],
       [5002, 'SIGKILL'],
@@ -101,11 +101,11 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
   });
 
   /**
-   * Оболочку подобрали, пока снималась таблица ПОСЛЕ сигнала: флаг «не подобрана»,
-   * снятый до чтения, устарел — номер группы мог освободиться и достаться
-   * чужому лидеру, чьи члены попали в эту же таблицу. По группе — никого.
+   * The shell was reaped while the table was being taken AFTER the signal: the "not reaped" flag
+   * taken before the read is stale — the group number may have been freed and gone
+   * to a foreign leader whose members got into this same table. By the group — nobody.
    */
-  it('оболочку подобрали во время чтения таблицы уборки: член группы, не виденный раньше, не тронут', async () => {
+  it('the shell was reaped during the cleanup table read: a group member not seen before is untouched', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     table
       .mockImplementationOnce(async () => [...self(), proc(SHELL, process.pid, SHELL)])
@@ -126,7 +126,7 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
     ]);
   });
 
-  it('оболочку подобрали, пока снимался снимок потомков: ни группе, ни её pid сигнала нет', async () => {
+  it('the shell was reaped while the descendant snapshot was being taken: neither the group nor its pid gets a signal', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     table.mockImplementation(async () => {
       if (shell.exitCode === null && shell.signalCode === null) {
@@ -138,7 +138,7 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
     expect(killed()).toEqual([]);
   });
 
-  it('оболочка уже подобрана: ни группе, ни её pid сигнала нет; добиты член группы и сирота из снимка до подбора', async () => {
+  it('the shell is already reaped: neither the group nor its pid gets a signal; a group member and an orphan from the snapshot before the reap are finished off', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     table.mockResolvedValue([
       ...self(),
@@ -149,71 +149,71 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
     ]);
     const wrapped = new ShellWrappedProcess(shell);
     const snapshot = await wrapped.descendants();
-    // Снимок — потомки; член группы, уже переподчинённый (5001), обёртка запомнила тем же чтением таблицы.
+    // The snapshot is the descendants; a group member already reparented (5001) was remembered by the wrapper with the same table read.
     expect(snapshot.map((info) => info.pid)).toEqual([5002, 5003]);
     reap('SIGTERM');
     table.mockResolvedValue([
       ...self(),
       proc(5001, 1, SHELL),
       proc(5002, 1, 5002),
-      proc(5003, 1, 5003, { startedAt: 'позже' }),
+      proc(5003, 1, 5003, { startedAt: 'later' }),
       proc(5007, 1, SHELL),
       proc(6000, 1, 6000),
     ]);
     await wrapped.close();
-    // 5007 — член группы с тем же номером, которого до подбора не было: не доказуемо наш, не тронут.
+    // 5007 is a group member with the same number that did not exist before the reap: not provably ours, untouched.
     expect(killed().sort()).toEqual([
       [5001, 'SIGKILL'],
       [5002, 'SIGKILL'],
     ]);
   });
 
-  it('номер группы достался чужому лидеру, тот вышел, его члены живы: после подбора оболочки по группе — никого', async () => {
+  it('the group number went to a foreign leader, that one exited, its members are alive: after the shell reap — nobody by the group', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     reap(null, 0);
-    // Процесса с номером группы в таблице нет (чужой лидер вышел), члены его группы — 7001 и 7002.
+    // There is no process with the group number in the table (the foreign leader exited), the members of its group are 7001 and 7002.
     table.mockResolvedValue([...self(), proc(7001, 1, SHELL), proc(7002, 7001, SHELL)]);
     await new ShellWrappedProcess(shell).close();
     expect(killed()).toEqual([]);
   });
 
-  it('тот же момент старта и та же команда, но другой pid — не тот процесс (macOS: точность ps — секунда)', async () => {
+  it('the same start time and the same command, but another pid — not that process (macOS: ps precision is a second)', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     const same = { startedAt: 'Mon Nov 17 09:00:00 2026', command: 'node worker.js' };
     table.mockResolvedValue([...self(), proc(SHELL, process.pid, SHELL), proc(5002, SHELL, 5002, same)]);
     const wrapped = new ShellWrappedProcess(shell);
     await wrapped.descendants();
     reap(null, 0);
-    // 5002 вышел; соседний воркер с той же командой, запущенный в ту же секунду, получил pid 5003.
+    // 5002 exited; a neighbouring worker with the same command started in the same second got pid 5003.
     table.mockResolvedValue([...self(), proc(5003, 1, 5003, same)]);
     await wrapped.close();
     expect(killed()).toEqual([]);
   });
 
-  it('pid процесса из снимка достался другому (иной момент старта или команда) — не тронут', async () => {
+  it('the pid of a process from the snapshot went to another one (a different start time or command) — untouched', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     table.mockResolvedValue([...self(), proc(SHELL, process.pid, SHELL), proc(5002, SHELL, 5002)]);
     const wrapped = new ShellWrappedProcess(shell);
     await wrapped.descendants();
     reap(null, 0);
-    table.mockResolvedValue([...self(), proc(5002, 1, 5002, { command: 'чужая программа' })]);
+    table.mockResolvedValue([...self(), proc(5002, 1, 5002, { command: 'a foreign program' })]);
     await wrapped.close();
     expect(killed()).toEqual([]);
   });
 
-  it('pid оболочки достался другому процессу — его группа не наша: никого по группе', async () => {
+  it('the shell pid went to another process — its group is not ours: nobody by the group', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     reap(null, 0);
     table.mockResolvedValue([
       ...self(),
-      proc(SHELL, 1, SHELL, { command: 'чужой лидер' }),
+      proc(SHELL, 1, SHELL, { command: 'a foreign leader' }),
       proc(5004, SHELL, SHELL),
     ]);
     await new ShellWrappedProcess(shell).close();
     expect(killed()).toEqual([]);
   });
 
-  /** Оболочка подобрана после снимка: снимок (потомки и члены группы) снят, пока номер группы был её. */
+  /** The shell was reaped after the snapshot: the snapshot (descendants and group members) was taken while the group number was its own. */
   const reapedAfterSnapshot = async (
     before: readonly ProcessInfo[],
     after: readonly ProcessInfo[],
@@ -228,7 +228,7 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
     return wrapped;
   };
 
-  it('EPERM на одной жертве: остальные всё равно добиты, close отклонён с перечнем недобитых', async () => {
+  it('EPERM on one victim: the others are still finished off, close is rejected with the list of survivors', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     const wrapped = await reapedAfterSnapshot(
       [
@@ -246,7 +246,7 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
       }
       return true;
     });
-    await expect(wrapped.close()).rejects.toThrow('уборка не добила 1 из 3: 5001: kill EPERM');
+    await expect(wrapped.close()).rejects.toThrow('cleanup did not kill 1 of 3: 5001: kill EPERM');
     expect(killed().sort()).toEqual([
       [5001, 'SIGKILL'],
       [5002, 'SIGKILL'],
@@ -254,7 +254,7 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
     ]);
   });
 
-  it('выборка задела процесс спеки — отказ без единого поштучного сигнала', async () => {
+  it('the selection touched the spec process — a refusal without a single one-by-one signal', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     const broken = [
       proc(process.pid, process.ppid, SHELL, { command: 'jest' }),
@@ -264,12 +264,12 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
     ];
     const wrapped = await reapedAfterSnapshot(broken, broken);
     await expect(wrapped.close()).rejects.toThrow(
-      `уборка задела процесс спеки или его предков (${process.pid})`,
+      `the cleanup touched the spec process or its ancestors (${process.pid})`,
     );
     expect(killed()).toEqual([]);
   });
 
-  it('выборка задела предка процесса спеки — тоже отказ', async () => {
+  it('the selection touched an ancestor of the spec process — a refusal too', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     const broken = [
       proc(process.pid, process.ppid, process.pid),
@@ -281,19 +281,21 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
     expect(killed()).toEqual([]);
   });
 
-  it('жертв больше потолка — отказ без поштучных сигналов; поднятый потолок — все добиты', async () => {
+  it('more victims than the ceiling — a refusal without one-by-one signals; a raised ceiling — all are finished off', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     const members = Array.from({ length: 65 }, (_, index) => proc(7000 + index, 1, SHELL));
     const before = [...self(), proc(SHELL, process.pid, SHELL), ...members];
     const over = await reapedAfterSnapshot(before, [...self(), ...members]);
-    await expect(over.close()).rejects.toThrow('уборка нашла 65 процессов — больше потолка 64');
+    await expect(over.close()).rejects.toThrow(
+      'the cleanup found 65 processes — more than the ceiling of 64',
+    );
     expect(killed()).toEqual([]);
     const raised = await reapedAfterSnapshot(before, [...self(), ...members], { killLimit: 65 });
     await raised.close();
     expect(killed()).toHaveLength(65);
   });
 
-  it('зомби и сама оболочка поштучно не добиваются', async () => {
+  it('zombies and the shell itself are not finished off one by one', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     const wrapped = await reapedAfterSnapshot(
       [
@@ -313,38 +315,38 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
     expect(killed()).toEqual([[5005, 'SIGKILL']]);
   });
 
-  it('после того как оболочку подобрали: signal и signalGroup — false без сигнала; снимок потомков — отказ', async () => {
+  it('after the shell was reaped: signal and signalGroup — false without a signal; a descendant snapshot — a refusal', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     const wrapped = new ShellWrappedProcess(shell);
     reap('SIGTERM');
     expect([wrapped.signal('SIGTERM'), wrapped.signalGroup('SIGKILL')]).toEqual([false, false]);
-    await expect(wrapped.descendants()).rejects.toThrow('уже завершилась');
+    await expect(wrapped.descendants()).rejects.toThrow('has already exited');
     expect(killed()).toEqual([]);
   });
 
-  it('orphansOf с exited: по группе никого (номер мог достаться чужим), только по снимку', async () => {
+  it('orphansOf with exited: nobody by the group (the number may have gone to others), only by the snapshot', async () => {
     const tracked = [proc(5004, 1, SHELL)];
     table.mockResolvedValue([
       ...self(),
-      proc(SHELL, 1, SHELL, { command: 'чужой лидер' }),
+      proc(SHELL, 1, SHELL, { command: 'a foreign leader' }),
       proc(5004, 1, SHELL),
       proc(5005, SHELL, SHELL),
     ]);
     expect((await orphansOf(SHELL)).map((info) => info.pid)).toEqual([5004, 5005]);
     expect((await orphansOf(SHELL, { exited: true, tracked })).map((info) => info.pid)).toEqual([5004]);
-    // Чужой лидер вышел, его члены живы: прежде «процесса с номером группы нет» засчитывало группу как свою.
+    // The foreign leader exited, its members are alive: previously "there is no process with the group number" counted the group as ours.
     table.mockResolvedValue([...self(), proc(7001, 1, SHELL), proc(7002, 7001, SHELL)]);
     expect((await orphansOf(SHELL, { exited: true, tracked })).map((info) => info.pid)).toEqual([]);
   });
 
-  it('orphansOf с exited без снимка — отказ: «сирот нет» был бы пустой выборкой', async () => {
+  it('orphansOf with exited without a snapshot — a refusal: "no orphans" would be an empty selection', async () => {
     table.mockResolvedValue([...self(), proc(7001, 1, SHELL)]);
-    await expect(orphansOf(SHELL, { exited: true })).rejects.toThrow('снимка нет');
-    await expect(orphansOf(SHELL, { exited: true, tracked: [] })).rejects.toThrow('снимка нет');
+    await expect(orphansOf(SHELL, { exited: true })).rejects.toThrow('there is no snapshot');
+    await expect(orphansOf(SHELL, { exited: true, tracked: [] })).rejects.toThrow('there is no snapshot');
   });
 
-  it('orphansOf по снимку: тот же pid с другим моментом старта — другой процесс, не сирота', async () => {
-    table.mockResolvedValue([...self(), proc(5002, 1, 5002, { startedAt: 'позже' })]);
+  it('orphansOf by the snapshot: the same pid with another start time is another process, not an orphan', async () => {
+    table.mockResolvedValue([...self(), proc(5002, 1, 5002, { startedAt: 'later' })]);
     expect(await orphansOf(SHELL, { exited: true, tracked: [proc(5002, SHELL, 5002)] })).toEqual([]);
     table.mockResolvedValue([...self(), proc(5002, 1, 5002)]);
     expect(
@@ -352,19 +354,19 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
     ).toEqual([5002]);
   });
 
-  /** Тот же класс, что у уборки: «подобрана ли» — по состоянию ПОСЛЕ чтения таблицы. */
-  it('orphans(): оболочку подобрали во время чтения таблицы — по группе никого, только по снимку', async () => {
+  /** The same class as the cleanup: "is it reaped" is judged by the state AFTER the table read. */
+  it('orphans(): the shell was reaped during the table read — nobody by the group, only by the snapshot', async () => {
     table.mockResolvedValueOnce([...self(), proc(SHELL, process.pid, SHELL), proc(5001, SHELL, SHELL)]);
     const wrapped = new ShellWrappedProcess(shell);
     await wrapped.descendants();
     table.mockImplementationOnce(async () => {
       reap('SIGTERM');
-      return [...self(), proc(5001, 1, SHELL), proc(7000, 1, SHELL, { command: 'чужой член группы' })];
+      return [...self(), proc(5001, 1, SHELL), proc(7000, 1, SHELL, { command: 'a foreign group member' })];
     });
     expect((await wrapped.orphans()).map((info) => info.pid)).toEqual([5001]);
   });
 
-  it('orphans() обёртки после подбора: по снимку обёртки, без снимка — отказ', async () => {
+  it("orphans() of the wrapper after the reap: by the wrapper's snapshot, without a snapshot — a refusal", async () => {
     table.mockResolvedValue([
       ...self(),
       proc(SHELL, process.pid, SHELL),
@@ -378,28 +380,28 @@ describe('ShellWrappedProcess.close: поштучные сигналы толь�
     expect((await wrapped.orphans()).map((info) => info.pid)).toEqual([5001, 5002]);
     const blind = new ShellWrappedProcess(fakeShell());
     (blind.shell as unknown as { exitCode: number }).exitCode = 0;
-    await expect(blind.orphans()).rejects.toThrow('снимка нет');
+    await expect(blind.orphans()).rejects.toThrow('there is no snapshot');
   });
 
-  it('процесс без pid: отказ запуска, пришедший событием после конструктора, не роняет процесс спеки', async () => {
+  it('a process without a pid: a spawn failure that came as an event after the constructor does not crash the spec process', async () => {
     const noPid = Object.assign(fakeShell(), { pid: undefined }) as unknown as ChildProcess;
-    expect(() => new ShellWrappedProcess(noPid)).toThrow('нет pid');
+    expect(() => new ShellWrappedProcess(noPid)).toThrow('no pid');
     const create = SigtermIgnorer as unknown as new (child: ChildProcess) => SigtermIgnorer;
     const noPidIgnorer = Object.assign(fakeShell(), {
       pid: undefined,
       stdout: null,
     }) as unknown as ChildProcess;
-    expect(() => new create(noPidIgnorer)).toThrow('не запустился');
+    expect(() => new create(noPidIgnorer)).toThrow('did not start');
     expect(() => noPid.emit('error', new Error('spawn ENOENT'))).not.toThrow();
     expect(() => noPidIgnorer.emit('error', new Error('spawn ENOENT'))).not.toThrow();
   });
 
-  it('killLimit — целое неотрицательное', () => {
+  it('killLimit is a non-negative integer', () => {
     expect(() => new ShellWrappedProcess(shell, { killLimit: -1 })).toThrow(RangeError);
     expect(() => new ShellWrappedProcess(shell, { killLimit: 1.5 })).toThrow(RangeError);
   });
 
-  it('SigtermIgnorer.close: уже подобранному сигнал не шлётся', async () => {
+  it('SigtermIgnorer.close: an already reaped one gets no signal', async () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     const child = Object.assign(fakeShell(), { stdout: new (require('node:stream').PassThrough)() });
     const create = SigtermIgnorer as unknown as new (child: ChildProcess) => SigtermIgnorer;

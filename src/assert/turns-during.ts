@@ -5,45 +5,45 @@ import { threadCpuMicros } from './thread-cpu-micros';
 import type { TurnsDuringReport } from './turns-during-report.type';
 
 /**
- * «Отдаёт ли работа цикл событий» — по самой работе, а не по счётчику рядом.
+ * "Does the work yield the event loop" — by the work itself, not by a counter next to it.
  *
- * Код работы прослеживается через `async_hooks`: всё, что она запустила
- * (обещания, таймеры, сокеты), — её; каждый вход в её колбэк — участок её
- * кода. Участки, между которыми цикл событий не сделал ни одного оборота,
- * складываются в один оборот работы. Итог:
- * - `turns` — в скольких оборотах выполнялась работа. Ожидание ввода-вывода
- *   (сокет, таймер) его не раздувает: пока работа ждёт, её код не исполняется;
- * - `longestTurnShare` — доля самого длинного оборота в процессорном времени
- *   работы (время потока, `process.threadCpuUsage`). Синхронная обработка
- *   всего объема после ожидания сети — доля около 1 при любом числе
- *   ожиданий до неё; обработка партиями с уступкой — около 1/число партий.
+ * The work's code is traced through `async_hooks`: everything it started
+ * (promises, timers, sockets) is its own; each entry into its callback is a section of its
+ * code. Sections between which the event loop did not make a single turn
+ * add up to one turn of the work. The result:
+ * - `turns` — in how many turns the work ran. Waiting for I/O
+ *   (a socket, a timer) does not inflate it: while the work waits, its code does not run;
+ * - `longestTurnShare` — the share of the longest turn in the work's CPU
+ *   time (thread time, `process.threadCpuUsage`). Synchronous processing of
+ *   the whole volume after waiting for the network gives a share of about 1 with any number of
+ *   waits before it; processing in batches with yielding gives about 1/the number of batches.
  *
- * Прежний счётчик `setImmediate` рядом с работой считал обороты ПРОСТОЯ: пока
- * работа ждала сокет, он крутился десятки тысяч раз в секунду, и
- * «ждала, потом 300 мс синхронно» давало тысячи «уступок». Здесь простоя не
- * видно вовсе, и ничего не крутится: между оборотами работы пакет не держит
- * ни одной макрозадачи, поэтому потолка нет — медленная живая работа не
- * отклоняется.
+ * The old `setImmediate` counter next to the work counted IDLE turns: while
+ * the work waited for a socket, it spun tens of thousands of times a second, and
+ * "waited, then 300 ms synchronously" gave thousands of "yields". Here idling is not
+ * visible at all, and nothing spins: between turns of the work the package holds
+ * not a single macrotask, so there is no ceiling — slow live work is not
+ * rejected.
  *
- * Доля — отношение двух величин одного потока одного прогона: машина вдвое
- * медленнее удлиняет и самый длинный оборот, и всю работу. Время, когда поток
- * снят с ядра (занятая машина), не входит ни туда, ни туда. Поэтому порог
- * доли не зависит от скорости машины; число оборотов не зависит от неё вовсе.
+ * The share is a ratio of two quantities of one thread of one run: a machine twice
+ * as slow lengthens both the longest turn and the whole work. The time when the thread
+ * is off the core (a busy machine) is included in neither. That is why the share
+ * threshold does not depend on the machine's speed; the number of turns does not depend on it at all.
  *
- * Граница оборота — свой `setImmediate` (фаза check); участок, начатый в
- * check, ставит её в check СЛЕДУЮЩЕГО оборота, поэтому вход работы в фазе
- * раньше прежней (таймер, ввод-вывод после check) — тоже новый оборот.
+ * The turn boundary is our own `setImmediate` (the check phase); a section started in
+ * check puts it into the check of the NEXT turn, so an entry of the work in a phase
+ * earlier than the previous one (a timer, I/O after check) is a new turn too.
  *
- * Ограничения: `async_hooks` видит колбэки, запущенные из кода работы;
- * фаза первого участка (кода вызывающего) неизвестна: вызов из фазы check с
- * немедленной уступкой таймером может склеить первые два оборота;
- * чужой код, который работа ждёт (сервер в том же процессе), — не её.
- * Работа, поставленная до вызова (уже бегущий цикл), не прослеживается.
- * Отказ работы — отказ этого вызова.
+ * Limitations: `async_hooks` sees callbacks started from the work's code;
+ * the phase of the first section (the caller's code) is unknown: a call from the check phase with
+ * an immediate yield by a timer may glue the first two turns together;
+ * foreign code the work waits for (a server in the same process) is not its own.
+ * Work set up before the call (an already running loop) is not traced.
+ * A refusal of the work is a refusal of this call.
  */
 export const turnsDuring = async <T>(work: () => PromiseLike<T>): Promise<TurnsDuringReport<T>> => {
   const ours = new Set<number>();
-  /** Фаза цикла, в которой исполняется колбэк ресурса работы (по типу ресурса); микрозадачи — без фазы. */
+  /** The loop phase in which a callback of a work resource runs (by the resource type); microtasks have no phase. */
   const phases = new Map<number, number>();
   let lastPhase: number | undefined;
   let scheduling = false;
@@ -68,9 +68,9 @@ export const turnsDuring = async <T>(work: () => PromiseLike<T>): Promise<TurnsD
       return;
     }
     if (inTurn && phase !== undefined && lastPhase !== undefined && phase < lastPhase) {
-      // Фаза раньше прежней — цикл уже пошёл на следующий оборот, а граница,
-      // поставленная из фазы check, ждёт check СЛЕДУЮЩЕГО оборота: таймеры и
-      // ввод-вывод этого оборота пришли бы раньше неё и склеились с прежним.
+      // A phase earlier than the previous one means the loop has already gone on to the next turn, and the boundary
+      // set from the check phase waits for the check of the NEXT turn: the timers and
+      // I/O of this turn would come before it and be glued to the previous one.
       if (boundary !== undefined) {
         REAL_TIMERS.clearImmediate(boundary);
       }
@@ -82,7 +82,7 @@ export const turnsDuring = async <T>(work: () => PromiseLike<T>): Promise<TurnsD
     if (!inTurn) {
       inTurn = true;
       turns += 1;
-      // Конец оборота — первая макрозадача после этого участка: свой setImmediate, не причисляемый к работе.
+      // The end of a turn is the first macrotask after this section: our own setImmediate, not counted as the work.
       scheduling = true;
       try {
         boundary = REAL_TIMERS.setImmediate(closeTurn);

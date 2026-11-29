@@ -1,8 +1,8 @@
 /**
- * `terminateBackends` не довёл снятие до конца: сервер отказал на одном из
- * соединений (`code` — его код, например 42501 — нет прав) или соединения не
- * завершились за `waitMs`. `terminated` — кого успели снять до отказа (они
- * мертвы), `failed` — pid, на которых остановились.
+ * `terminateBackends` did not finish the termination: the server refused on one of
+ * the connections (`code` is its code, for example 42501 — no permissions) or the connections did not
+ * finish within `waitMs`. `terminated` — whom it managed to terminate before the refusal (they
+ * are dead), `failed` — the pids it stopped on.
  */
 export class BackendTerminationError extends Error {
   public override readonly name = 'BackendTerminationError';

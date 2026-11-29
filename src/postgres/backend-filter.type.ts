@@ -2,13 +2,13 @@ import type { AtLeastOne } from '../at-least-one.type';
 import type { BackendConditions } from './backend-conditions.type';
 
 /**
- * Какие соединения снять. Хотя бы одно условие обязательно — и типом, и
- * отказом в рантайме: пустой фильтр не означает «все».
+ * Which connections to terminate. At least one condition is required — both by the type and
+ * by a refusal at runtime: an empty filter does not mean "all".
  *
- * Область — ТЕКУЩАЯ база соединения, через которое идёт вызов: держатели
- * соседней базы (своя база на файл спек, воркеры jest параллельно) не
- * снимаются. Другая база — `database: '<имя>'`; весь кластер — явно,
- * `anyDatabase: true` (вместе с `database` — ошибка типа и отказ).
+ * The scope is the CURRENT database of the connection the call goes through: holders
+ * of a neighbouring database (a database per spec file, jest workers in parallel) are not
+ * terminated. Another database — `database: '<name>'`; the whole cluster — explicitly,
+ * `anyDatabase: true` (together with `database` — a type error and a refusal).
  */
 export type BackendFilter =
   | (AtLeastOne<BackendConditions> & { readonly anyDatabase?: never })

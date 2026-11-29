@@ -8,11 +8,11 @@ import type { PgConnection } from './pg-connection.type';
 import type { TableRef } from './table-ref.type';
 
 /**
- * Транзакция, держащая `LOCK TABLE … IN <mode> MODE` до `release()`. Изоляция
- * READ COMMITTED задана явно: снимка держатель блокировки не берёт и горизонт
- * не держит при любом уровне по умолчанию. Секции и наследники блокируются
- * тоже (`only: true` — только сама таблица). Неизвестный режим — отказ до
- * подключения.
+ * A transaction holding `LOCK TABLE … IN <mode> MODE` until `release()`. The isolation
+ * READ COMMITTED is set explicitly: a lock holder takes no snapshot and does not hold
+ * the horizon at any default level. Partitions and children are locked
+ * too (`only: true` — only the table itself). An unknown mode is refused before
+ * connecting.
  */
 export const holdLock = async (
   connection: PgConnection,
@@ -21,7 +21,7 @@ export const holdLock = async (
   options: LockHoldOptions = {},
 ): Promise<HeldTransaction> => {
   if (!Object.values(LOCK_MODE).includes(mode)) {
-    throw new RangeError(`неизвестный режим блокировки: ${valueText(mode)}`);
+    throw new RangeError(`unknown lock mode: ${valueText(mode)}`);
   }
   return HeldTransaction.open(
     connection,

@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# Выполнить команду в одноразовом Linux-контейнере (node:24-bookworm-slim,
-# без сети). Так идут спеки и мутации кода, который шлёт сигналы процессам
-# (`src/process/`): ошибка в вычислении pid внутри контейнера задевает только
-# процессы контейнера, а не процессы пользователя на машине разработчика.
+# Run a command in a throwaway Linux container (node:24-bookworm-slim,
+# without a network). This is how specs and mutations of code that sends signals to processes
+# (`src/process/`) run: an error in computing a pid inside the container hits only
+# the container's processes, not the user's processes on the developer's machine.
 #
-# Каталог пакета монтируется по тому же пути (символические ссылки pnpm
-# резолвятся), node_modules — хостовые; нативная привязка резолвера jest для
-# Linux — из тома, который готовит scripts/prepare-linux-deps.sh.
+# The package directory is mounted at the same path (pnpm symbolic links
+# resolve), node_modules are the host's; the native binding of the jest resolver for
+# Linux comes from a volume prepared by scripts/prepare-linux-deps.sh.
 #
-# FAULT_KIT_IN_CONTAINER=1 — команда уже идёт в одноразовом Linux-контейнере
-# (джоба CI): выполняется как есть. Без docker и без этой переменной — отказ,
-# а не прогон на хосте.
+# FAULT_KIT_IN_CONTAINER=1 — the command already runs in a throwaway Linux container
+# (a CI job): it is run as is. Without docker and without this variable — a refusal,
+# not a run on the host.
 set -euo pipefail
 if [[ "${FAULT_KIT_IN_CONTAINER:-}" == 1 ]]; then
   if [[ "$(uname -s)" != Linux ]]; then
-    echo "FAULT_KIT_IN_CONTAINER=1 задан не в Linux ($(uname -s)): спеки процессов идут только в Linux-контейнере" >&2
+    echo "FAULT_KIT_IN_CONTAINER=1 is set outside Linux ($(uname -s)): process specs run only in a Linux container" >&2
     exit 1
   fi
   exec "$@"
@@ -25,14 +25,14 @@ ARCH="$(docker run --rm --network none "${IMAGE}" node -p 'process.arch')"
 VERSION="$(sed -nE "s/^  unrs-resolver@([0-9.]+):\$/\1/p" "${ROOT}/pnpm-lock.yaml" | head -1)"
 VOLUME="fault-kit-linux-deps-${ARCH}-${VERSION}"
 if ! docker volume inspect "${VOLUME}" >/dev/null 2>&1; then
-  echo "нет тома ${VOLUME} с linux-привязкой резолвера jest: запустите scripts/prepare-linux-deps.sh" >&2
+  echo "no volume ${VOLUME} with the linux binding of the jest resolver: run scripts/prepare-linux-deps.sh" >&2
   exit 1
 fi
 NAME="fault-kit-linux-$$"
-# Снять контейнер, если сняли сам скрипт (потолок прогона, Ctrl+C): клиент docker при смерти его не останавливает.
+# Remove the container if the script itself was killed (the run ceiling, Ctrl+C): the docker client does not stop it when it dies.
 trap 'docker rm -f "${NAME}" >/dev/null 2>&1 || true' EXIT
-# Под пользователем хоста: файлы, которые пишет команда (кэш раннера групп, отчёты), остаются
-# его собственными. От root на Linux следующий шаг на хосте получал EACCES на них.
+# As the host user: the files the command writes (the group runner cache, reports) stay
+# the user's own. As root on Linux the next step on the host got EACCES on them.
 docker run --rm --init --network none --cpus 2 --memory 3g --name "${NAME}" \
   --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -v "${ROOT}:${ROOT}" -v "${VOLUME}:/linux-deps:ro" -w "${ROOT}" \

@@ -4,21 +4,21 @@ import type { LockHoldOptions } from './postgres/lock-hold-options.type';
 import type { RedisClientFilter } from './redis/redis-client-filter.type';
 
 /**
- * Отказы ТИПОВ: проверяет `pnpm typecheck` (tsc по всем файлам src), а не
- * этот прогон jest — ts-jest здесь типы не проверяет. Неиспользованная
- * директива `@ts-expect-error` — ошибка компиляции: снятое ограничение типа
- * роняет typecheck.
+ * Type refusals: checked by `pnpm typecheck` (tsc over all src files), not by
+ * this jest run — ts-jest does not check types here. An unused
+ * `@ts-expect-error` directive is a compilation error: a removed type restriction
+ * fails typecheck.
  */
 const typeContracts = (lockOptions: LockHoldOptions): unknown[] => {
-  // @ts-expect-error пустой фильтр соединений не означает «все»
+  // @ts-expect-error an empty connection filter does not mean "all"
   const emptyBackend: BackendFilter = {};
-  // @ts-expect-error database и anyDatabase вместе противоречат друг другу
+  // @ts-expect-error database and anyDatabase together contradict each other
   const both: BackendFilter = { database: 'x', anyDatabase: true };
-  // @ts-expect-error anyDatabase без условия — тоже пустой фильтр
+  // @ts-expect-error anyDatabase without a condition is an empty filter too
   const scopeOnly: BackendFilter = { anyDatabase: true };
-  // @ts-expect-error пустой фильтр клиентов не означает «все»
+  // @ts-expect-error an empty client filter does not mean "all"
   const emptyRedis: RedisClientFilter = {};
-  // @ts-expect-error настройки держателя блокировки не передаются держателю без блокировки
+  // @ts-expect-error the options of a lock holder are not passed to a holder without a lock
   const lockToPlain: HolderOptions = lockOptions;
   const fine: [BackendFilter, BackendFilter, RedisClientFilter, HolderOptions] = [
     { pid: 1 },
@@ -29,8 +29,8 @@ const typeContracts = (lockOptions: LockHoldOptions): unknown[] => {
   return [emptyBackend, both, scopeOnly, emptyRedis, lockToPlain, fine];
 };
 
-describe('контракты типов', () => {
-  it('файл компилируется tsc (pnpm typecheck); здесь — только существование', () => {
+describe('type contracts', () => {
+  it('the file compiles with tsc (pnpm typecheck); here — only existence', () => {
     expect(typeof typeContracts).toBe('function');
   });
 });

@@ -8,7 +8,7 @@ import { holdWriter } from './hold-writer';
 import { idleInTransaction } from './idle-in-transaction';
 import { LOCK_MODE } from './lock-mode.constant';
 
-describe('держатели освобождают всё', () => {
+describe('holders release everything', () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;
 
   beforeAll(async () => {
@@ -23,7 +23,7 @@ describe('держатели освобождают всё', () => {
     await db.drop();
   });
 
-  it('после release всех держателей — ни сокетов, ни таймеров процесса, ни соединений на сервере', async () => {
+  it('after release of all holders — no sockets, no process timers, no connections on the server', async () => {
     const baseline = await settledResources();
     const holders = [
       await holdSnapshot(db.url, { applicationName: 'fk-res' }),
@@ -42,7 +42,7 @@ describe('держатели освобождают всё', () => {
     expect(rows).toEqual([{ n: 0 }]);
   });
 
-  it('имя приложения: явное > из настроек соединения > по умолчанию', async () => {
+  it('the application name: explicit > from the connection settings > the default', async () => {
     await using byDefault = await holdSnapshot(db.url);
     await using fromConfig = await holdSnapshot({
       connectionString: db.url,
@@ -59,7 +59,7 @@ describe('держатели освобождают всё', () => {
     ]);
   });
 
-  it('недоступный сервер — отказ подключения, без висящих ресурсов', async () => {
+  it('an unavailable server — a connection refusal, without hanging resources', async () => {
     const baseline = await settledResources();
     await expect(holdSnapshot('postgres://x:y@127.0.0.1:1/none')).rejects.toMatchObject({
       code: 'ECONNREFUSED',

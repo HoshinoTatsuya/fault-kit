@@ -6,14 +6,14 @@ import type { SpawnBehindShellOptions } from './spawn-behind-shell-options.type'
 import { UnsupportedPlatformError } from './unsupported-platform.error';
 
 /**
- * Запустить `command args…` за `/bin/sh` БЕЗ exec: оболочка остаётся отдельным
- * процессом-родителем. Это форма, в которой сирот плодит любой запускающий,
- * шлющий сигнал только прямому потомку: `"test": "./scripts/test.sh"`,
- * `sh -c`, менеджер пакетов. Аргументы передаются позиционно, без
- * интерполяции в текст скрипта, — экранировать нечего.
+ * Run `command args…` behind `/bin/sh` WITHOUT exec: the shell stays a separate
+ * parent process. This is the form in which any starter that
+ * sends a signal only to its direct child breeds orphans: `"test": "./scripts/test.sh"`,
+ * `sh -c`, a package manager. Arguments are passed positionally, without
+ * interpolation into the script text — there is nothing to escape.
  *
- * Оболочка запускается лидером новой группы процессов (`detached`), чтобы и
- * проверяемый раннер, и уборка могли обратиться ко всей группе.
+ * The shell is started as the leader of a new process group (`detached`), so that
+ * both the runner under test and the cleanup can address the whole group.
  */
 export const spawnBehindShell = (
   command: string,
@@ -23,7 +23,7 @@ export const spawnBehindShell = (
   if (process.platform === 'win32') {
     throw new UnsupportedPlatformError(process.platform);
   }
-  // До spawn: отказ после запуска оставил бы оболочку с командой жить без ссылки на неё.
+  // Before spawn: a refusal after the start would leave the shell with the command alive without a reference to it.
   const killLimit = killLimitOf(options.killLimit);
   const shell = spawn('/bin/sh', ['-c', SHELL_WRAPPER_SCRIPT, command, ...args], {
     cwd: options.cwd,

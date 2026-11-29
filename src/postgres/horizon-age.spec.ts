@@ -6,13 +6,13 @@ import { horizonAge } from './horizon-age';
 import type { Queryable } from './queryable.type';
 
 /**
- * Фоновый держатель горизонта (autovacuum) появляется в случайный момент —
- * поэтому он подставлен: временное представление поверх настоящего
- * `pg_stat_activity` добавляет строку autovacuum worker со снимком, а
- * обёртка запроса направляет `pg_catalog.pg_stat_activity` в него. Всё
- * остальное — настоящий сервер.
+ * A background horizon holder (autovacuum) appears at a random moment —
+ * that is why it is substituted: a temporary view on top of the real
+ * `pg_stat_activity` adds an autovacuum worker row with a snapshot, and
+ * a query wrapper redirects `pg_catalog.pg_stat_activity` to it. Everything
+ * else is the real server.
  */
-describe('horizonAge: фоновые процессы', () => {
+describe('horizonAge: background processes', () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;
   let client: Client;
   let withAutovacuum: Queryable;
@@ -40,7 +40,7 @@ describe('horizonAge: фоновые процессы', () => {
     await db.drop();
   });
 
-  it('autovacuum со снимком не считается держателем по умолчанию; includeBackground — считается', async () => {
+  it('autovacuum with a snapshot does not count as a holder by default; includeBackground — it counts', async () => {
     expect(await horizonAge(withAutovacuum)).toEqual({ age: 0, holders: [] });
     const all = await horizonAge(withAutovacuum, { includeBackground: true });
     expect(all.holders.map((holder) => ({ id: holder.id, backendType: holder.backendType }))).toEqual([
@@ -48,7 +48,7 @@ describe('horizonAge: фоновые процессы', () => {
     ]);
   });
 
-  it('клиентский держатель виден с типом client backend', async () => {
+  it('a client holder is visible with the type client backend', async () => {
     await using held = await holdSnapshot(db.url);
     const report = await horizonAge(client);
     expect(report.holders.map((holder) => ({ id: holder.id, backendType: holder.backendType }))).toEqual([
@@ -56,7 +56,7 @@ describe('horizonAge: фоновые процессы', () => {
     ]);
   });
 
-  it('системные представления — из pg_catalog при любом search_path', async () => {
+  it('system views come from pg_catalog with any search_path', async () => {
     await using held = await holdSnapshot(db.url);
     const hijacked = new Client({ connectionString: db.url });
     await hijacked.connect();

@@ -6,11 +6,11 @@ import { signalQuietly } from './signal-quietly';
 import { SigtermIgnorer } from './sigterm-ignorer';
 
 /**
- * Слушатели ExitGuard — на НАСТОЯЩЕМ процессе. Здесь, внутри jest, глобальный
- * `process` — копия, и подписка на неё не сработала бы никогда: спека находит
- * помеченный слушатель пакета именно на настоящем процессе и вызывает его.
- * Сам выход процесса (штатный, SIGTERM, SIGINT, воркеры jest) — в
- * `exit-guard-jest.spec.ts`: настоящий jest 30 в контейнере.
+ * The ExitGuard listeners are on the REAL process. Here, inside jest, the global
+ * `process` is a copy, and a subscription to it would never fire: the spec finds
+ * the marked package listener exactly on the real process and calls it.
+ * The process exit itself (normal, SIGTERM, SIGINT, jest workers) is in
+ * `exit-guard-jest.spec.ts`: a real jest 30 in a container.
  */
 const GUARD_LISTENER = Symbol.for('@hoshinotatsuya/fault-kit/exit-guard/listener');
 const guardListeners = (target: NodeJS.Process, event: 'exit' | 'SIGTERM' | 'SIGINT'): Array<() => void> =>
@@ -24,7 +24,7 @@ const guardListener = (event: 'exit' | 'SIGTERM' | 'SIGINT'): (() => void) => {
 };
 
 describe('ExitGuard', () => {
-  it('внутри jest глобальный process — копия: слушатели пакета стоят на настоящем процессе', async () => {
+  it('inside jest the global process is a copy: the package listeners are on the real process', async () => {
     expect(realProcess).not.toBe(process);
     const ignorer = SigtermIgnorer.start();
     await ignorer.ready;
@@ -40,7 +40,7 @@ describe('ExitGuard', () => {
     await ignorer.close();
   });
 
-  it('второй процесс не добавляет слушателей: реестр один на настоящий процесс', async () => {
+  it('a second process does not add listeners: there is one registry per real process', async () => {
     const first = SigtermIgnorer.start();
     const second = SigtermIgnorer.start();
     await Promise.all([first.ready, second.ready]);
@@ -51,14 +51,14 @@ describe('ExitGuard', () => {
     await Promise.all([first.close(), second.close()]);
   });
 
-  it('забытый настоящий процесс (close не вызван) — SIGKILL слушателем выхода настоящего процесса', async () => {
+  it('a forgotten real process (close not called) — SIGKILL by the exit listener of the real process', async () => {
     const ignorer = SigtermIgnorer.start();
     await ignorer.ready;
     guardListener('exit')();
     expect(await ignorer.exited).toEqual({ code: null, signal: 'SIGKILL' });
   });
 
-  it('уже подобранный процесс — сигнал не шлётся', async () => {
+  it('an already reaped process — no signal is sent', async () => {
     const ignorer = SigtermIgnorer.start();
     await ignorer.ready;
     await ignorer.close();
@@ -67,7 +67,7 @@ describe('ExitGuard', () => {
     expect(kill).not.toHaveBeenCalled();
   });
 
-  it('подделка ChildProcess не регистрируется: её выдуманный pid не получит сигнал', () => {
+  it('a fake ChildProcess is not registered: its invented pid will not get a signal', () => {
     const fake = Object.assign(new EventEmitter(), { pid: 4242, exitCode: null, signalCode: null });
     const kill = jest.fn();
     ExitGuard.killOnExit(fake as never, kill);
@@ -75,14 +75,14 @@ describe('ExitGuard', () => {
     expect(kill).not.toHaveBeenCalled();
   });
 
-  it('SIGTERM при чужом обработчике сигнала: решает он — процессы не добиты, слушатель пакета на месте', async () => {
+  it('SIGTERM with a foreign signal handler: it decides — the processes are not finished off, the package listener stays in place', async () => {
     const ignorer = SigtermIgnorer.start();
     await ignorer.ready;
     const foreign = jest.fn();
     realProcess.on('SIGTERM', foreign);
     try {
       guardListener('SIGTERM')();
-      // Живой и обрабатывает сигналы: SIGKILL ему не ушёл.
+      // Alive and handling signals: SIGKILL did not go to it.
       const term = ignorer.nextTerm();
       expect(signalQuietly(ignorer.pid, 'SIGTERM')).toBe(true);
       await term;

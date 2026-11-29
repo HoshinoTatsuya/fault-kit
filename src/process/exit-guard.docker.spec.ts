@@ -1,9 +1,9 @@
 import { runInContainer } from '../testing/run-in-container';
 
 /**
- * Спека упала, не вызвав close(), и процесс спеки вышел штатно: запущенное
- * пакетом добито обработчиком выхода. В контейнере — процесс, который
- * запускает и выходит, а проверяющий смотрит таблицу после его выхода.
+ * A spec failed without calling close(), and the spec process exited normally: what the package
+ * started is finished off by the exit handler. In the container there is a process that
+ * starts things and exits, and the checker looks at the table after it exits.
  */
 const SCRIPT = `
 const { spawnSync } = require('node:child_process');
@@ -32,8 +32,8 @@ const child = \`
 })().catch((error) => console.log(JSON.stringify({ crashed: String(error) })));
 `;
 
-describe('ExitGuard при настоящем выходе процесса (контейнер)', () => {
-  it('SigtermIgnorer и команда за оболочкой без close() — мертвы после выхода запустившего', async () => {
+describe('ExitGuard on a real process exit (container)', () => {
+  it('SigtermIgnorer and a command behind a shell without close() are dead after the starter exits', async () => {
     expect(await runInContainer(SCRIPT)).toEqual({ ignorer: false, command: false });
   });
 });

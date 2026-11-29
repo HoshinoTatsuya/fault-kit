@@ -4,14 +4,14 @@ import { randomBytes } from 'node:crypto';
 import { runInContainer } from '../testing/run-in-container';
 
 /**
- * `killClients({ ip: '::1' })` на НАСТОЯЩЕМ Redis: сервер печатает IPv6 в
- * `CLIENT LIST` в скобках (`addr=[::1]:59086`), и прежний разбор адреса
- * («всё до последнего двоеточия») давал `[::1]` — фильтр не находил никого.
+ * `killClients({ ip: '::1' })` on a REAL Redis: the server prints IPv6 in
+ * `CLIENT LIST` in brackets (`addr=[::1]:59086`), and the old address parsing
+ * ("everything up to the last colon") gave `[::1]` — the filter found nobody.
  *
- * Redis — в своём контейнере без сети, слушает 127.0.0.1 и ::1; программа
- * Node — в контейнере, разделяющем его сетевое пространство
- * (`--network container:<redis>`), и подключается к нему по обоим адресам.
- * Клиент Redis — свой, на сокете: в контейнер приезжает только `dist`.
+ * Redis is in its own container without a network, it listens on 127.0.0.1 and ::1; the Node
+ * program is in a container sharing its network namespace
+ * (`--network container:<redis>`), and connects to it over both addresses.
+ * The Redis client is our own, over a socket: only `dist` arrives in the container.
  */
 const SCRIPT = `
 const net = require('node:net');
@@ -45,7 +45,7 @@ const open = (host) => new Promise((resolve, reject) => {
       if (reply.error) waiter.reject(reply.error); else waiter.resolve(reply.value);
     }
   });
-  socket.on('close', () => { closed = true; for (const w of waiters.splice(0)) w.reject(new Error('закрыто')); });
+  socket.on('close', () => { closed = true; for (const w of waiters.splice(0)) w.reject(new Error('closed')); });
   socket.on('error', () => undefined);
   socket.once('connect', () => resolve({
     call: (...args) => new Promise((ok, fail) => {
@@ -98,9 +98,9 @@ const docker = (args: readonly string[]): string => {
   return run.stdout;
 };
 
-describe('killClients по IPv6 на настоящем Redis (контейнер)', () => {
+describe('killClients over IPv6 on a real Redis (container)', () => {
   it.each(IMAGES.map((image) => [image]))(
-    '%s: ip "::1" и addr "[::1]:порт" находят ровно клиента с ::1',
+    '%s: ip "::1" and addr "[::1]:port" find exactly the client with ::1',
     async (image) => {
       const name = `fault-kit-redis6-${randomBytes(6).toString('hex')}`;
       docker([

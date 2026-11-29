@@ -5,8 +5,8 @@ import { redisTarget } from '../testing/redis-target';
 import { roundTrips } from '../testing/round-trips';
 import { slowRedis } from './slow-redis';
 
-describe('slowRedis на настоящем Redis', () => {
-  it('ответ задержан, пока сервер напрямую ответил 20 раз; снятие задержки — верный ответ', async () => {
+describe('slowRedis on a real Redis', () => {
+  it('the answer is delayed while the server answered directly 20 times; removing the delay — a correct answer', async () => {
     const target = redisTarget();
     const direct = new Redis(target.port, target.host);
     await using proxy = await slowRedis({ ...target, latencyMs: 0 });
@@ -19,7 +19,7 @@ describe('slowRedis на настоящем Redis', () => {
       await expectPendingThrough(
         read,
         roundTrips(20, () => direct.ping()),
-        'GET через медленный путь',
+        'GET through the slow path',
       );
       proxy.latency(0);
       expect(await read).toBe('v');
@@ -29,7 +29,7 @@ describe('slowRedis на настоящем Redis', () => {
     }
   });
 
-  it('под задержкой 200 конвейерных INCR возвращают 1..200 по порядку', async () => {
+  it('under a delay 200 pipelined INCRs return 1..200 in order', async () => {
     const target = redisTarget();
     await using proxy = await slowRedis({ ...target, latencyMs: 3 });
     const slow = new Redis(proxy.port, proxy.host);
@@ -48,7 +48,7 @@ describe('slowRedis на настоящем Redis', () => {
     }
   });
 
-  it('отрицательная задержка — отказ, прокси закрыт', async () => {
+  it('a negative delay is refused, the proxy is closed', async () => {
     await expect(slowRedis({ ...redisTarget(), latencyMs: -5 })).rejects.toThrow(RangeError);
   });
 });

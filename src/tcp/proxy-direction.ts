@@ -5,21 +5,21 @@ import type { ProxyState } from './proxy-state.type';
 import { QUEUE_HIGH_WATER_BYTES } from './queue-high-water.constant';
 
 /**
- * Одно направление соединения через прокси: события источника — в очередь,
- * из очереди — в приёмник, когда прокси не заморожен и задержка истекла.
+ * One direction of a connection through the proxy: source events go into a queue,
+ * from the queue into the sink, when the proxy is not frozen and the delay has expired.
  *
- * Очередь одна и FIFO, срок каждого события — «момент прихода + ТЕКУЩАЯ
- * задержка»: уменьшение задержки отпускает накопленное сразу и никогда не
- * переставляет события местами (таймер на каждый кусок со своей задержкой
- * переставил бы и испортил бы поток протокола). Закрытие источника — тоже
- * событие очереди (`end` — FIN, `reset` — обрыв без FIN): ответ, после
- * которого цель закрыла соединение, доходит целиком и только потом FIN;
- * замороженный прокси не передаёт и закрытие.
+ * The queue is one and FIFO, the deadline of each event is "the arrival time + the CURRENT
+ * delay": reducing the delay releases what accumulated right away and never
+ * reorders events (a timer per chunk with its own delay would
+ * reorder and corrupt the protocol stream). Closing the source is also
+ * a queue event (`end` — FIN, `reset` — a break without FIN): a reply after
+ * which the target closed the connection arrives in full and only then the FIN;
+ * a frozen proxy does not transmit the close either.
  *
- * Обратное давление: `write() === false` останавливает передачу до 'drain'
- * (иначе вся очередь уходила бы в буфер записи сокета, и заморозка не
- * задержала бы уже переданное туда); очередь больше `QUEUE_HIGH_WATER_BYTES`
- * — источник на паузе.
+ * Backpressure: `write() === false` stops the transmission until 'drain'
+ * (otherwise the whole queue would go into the socket's write buffer, and a freeze would not
+ * hold back what had already been handed there); a queue larger than `QUEUE_HIGH_WATER_BYTES`
+ * — the source is paused.
  */
 export class ProxyDirection {
   private readonly _queue: ProxyQueueItem[] = [];
@@ -55,10 +55,10 @@ export class ProxyDirection {
   }
 
   /**
-   * Выполнить, когда направление сказало последнее слово: приёмнику ушёл FIN
-   * или RST либо приёмник закрыт. Прокси по нему закрывает сторону, у которой
-   * больше нет собеседника, — после того, как ей доставлено всё, что для неё
-   * стояло в очереди.
+   * Run when the direction has said its last word: a FIN
+   * or RST went to the sink, or the sink is closed. On it the proxy closes the side that
+   * has no peer any more — after everything queued for it
+   * has been delivered to it.
    */
   public afterFinal(callback: () => void): void {
     if (this._final) {
@@ -68,12 +68,12 @@ export class ProxyDirection {
     }
   }
 
-  /** Сколько байт данных стоит в очереди (ещё не передано приёмнику). */
+  /** How many bytes of data are in the queue (not yet transmitted to the sink). */
   public get queuedBytes(): number {
     return this._queuedBytes;
   }
 
-  /** Передать всё, что можно передать сейчас; на остальное — один таймер. */
+  /** Transmit everything that can be transmitted now; one timer for the rest. */
   public pump(): void {
     this._clearTimer();
     if (this._disposed || this._to.destroyed) {
@@ -91,8 +91,8 @@ export class ProxyDirection {
       if (head.kind === 'data') {
         this._queuedBytes -= head.chunk.length;
         const length = head.chunk.length;
-        // Счёт — по факту записи (колбэк без ошибки): байты, отданные ещё не
-        // подключённому сокету цели, при отказе подключения не переданы никуда.
+        // The count is by the fact of the write (a callback without an error): bytes handed to a target socket
+        // that is not connected yet are transmitted nowhere if the connection fails.
         this._congested = !this._to.write(head.chunk, (error) => {
           if (error === undefined || error === null) {
             this._onForwarded(length);
@@ -109,7 +109,7 @@ export class ProxyDirection {
     this._updateFlow();
   }
 
-  /** Сбросить очередь и таймер и больше ничего не передавать: приёмник закрыт или соединение обрывают. */
+  /** Drop the queue and the timer and transmit nothing more: the sink is closed or the connection is being broken. */
   public dispose(): void {
     this._disposed = true;
     this._clearTimer();
@@ -119,7 +119,7 @@ export class ProxyDirection {
   }
 
   private _enqueue(item: ProxyQueueItem): void {
-    // После dispose очередь не передаётся: pump увидит _disposed и снова её сбросит.
+    // After dispose the queue is not transmitted: pump sees _disposed and drops it again.
     if (item.kind === 'data') {
       this._queuedBytes += item.chunk.length;
     }
@@ -137,7 +137,7 @@ export class ProxyDirection {
   }
 
   private _reset(): void {
-    // Сначала RST, потом dispose: dispose будит afterFinal, и закрытие FIN не должно опередить RST.
+    // RST first, then dispose: dispose wakes afterFinal, and a FIN close must not get ahead of the RST.
     if (this._to.connecting) {
       this._to.destroy();
     } else {

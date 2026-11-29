@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Матрица потребителей: собранный пакет (npm pack) ставится в одноразовые
-# проекты с разными настройками модулей (CommonJS, node16, nodenext, ESM с
-# nodenext и с bundler, node10 без карты exports), везде strict +
-# exactOptionalPropertyTypes и БЕЗ skipLibCheck: декларации пакета проверяются
-# компилятором потребителя. Подпути берутся из карты `exports` package.json, а
-# не списком здесь: новый вход без проверки не останется. В каждом проекте —
-# tsc, загрузка каждого входа в рантайме (require для CJS, import для ESM) и,
-# у CJS-проектов, ts-jest.
+# Consumer matrix: the built package (npm pack) is installed into throwaway
+# projects with different module settings (CommonJS, node16, nodenext, ESM with
+# nodenext and with bundler, node10 without the exports map), strict +
+# exactOptionalPropertyTypes everywhere and WITHOUT skipLibCheck: the package declarations are checked
+# by the consumer's compiler. Subpaths are taken from the `exports` map of package.json, not
+# from a list here: a new entry point will not stay unchecked. In each project —
+# tsc, loading each entry point at runtime (require for CJS, import for ESM) and,
+# for CJS projects, ts-jest.
 #
-# Запуск: scripts/consumer-matrix.sh (или pnpm run test:consumers) под общей
-# блокировкой прогонов. Каталоги — из mkdtemp, удаляются в конце.
+# Run: scripts/consumer-matrix.sh (or pnpm run test:consumers) under the shared
+# run lock. Directories come from mkdtemp and are removed at the end.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/fault-kit-consumers-XXXXXX")"
@@ -23,8 +23,8 @@ trap cleanup EXIT
 (cd "${ROOT}" && pnpm build >/dev/null && npm pack --silent --pack-destination "${WORK}" >/dev/null)
 TARBALL="$(ls "${WORK}"/hoshinotatsuya-fault-kit-*.tgz)"
 
-# Входы пакета из карты exports: '.' → '@hoshinotatsuya/fault-kit', './tcp' → '@hoshinotatsuya/fault-kit/tcp'.
-# bash 3.2 (macOS) без mapfile — чтение построчно.
+# Package entry points from the exports map: '.' → '@hoshinotatsuya/fault-kit', './tcp' → '@hoshinotatsuya/fault-kit/tcp'.
+# bash 3.2 (macOS) has no mapfile — reading line by line.
 ENTRIES=()
 while IFS= read -r entry; do
   ENTRIES+=("${entry}")
@@ -35,11 +35,11 @@ done < <(node -e '
     console.log(key === "." ? p.name : p.name + key.slice(1));
   }' "${ROOT}/package.json")
 if [[ "${#ENTRIES[@]}" -lt 6 ]]; then
-  echo "карта exports дала ${#ENTRIES[@]} входов — ожидалось не меньше 6"; exit 1
+  echo "the exports map gave ${#ENTRIES[@]} entry points — no fewer than 6 were expected"; exit 1
 fi
 
-# Импорт каждого входа + использование типов с необязательными полями (exactOptionalPropertyTypes)
-# + утверждение, что ни один экспорт не стал any (нерезолвящийся тип молча превращается в any).
+# An import of each entry point + use of types with optional fields (exactOptionalPropertyTypes)
+# + an assertion that no export became any (an unresolvable type silently turns into any).
 CONSUMER_TS="$(
   for index in "${!ENTRIES[@]}"; do echo "import * as entry${index} from '${ENTRIES[index]}';"; done
   cat <<'TS'
@@ -80,15 +80,15 @@ TS
 
 SPEC_TS="import { entries } from './consumer';
 
-it('каждый вход пакета грузится и что-то экспортирует', () => {
+it('each package entry point loads and exports something', () => {
   expect(entries.map((entry) => Object.keys(entry).length > 0)).toEqual(entries.map(() => true));
 });
 "
 
 RUNTIME_CJS="const names = JSON.parse(process.argv[1]);
-for (const name of names) { const m = require(name); if (Object.keys(m).length === 0) { console.error('пусто: ' + name); process.exit(1); } }"
+for (const name of names) { const m = require(name); if (Object.keys(m).length === 0) { console.error('empty: ' + name); process.exit(1); } }"
 RUNTIME_ESM="const names = JSON.parse(process.argv[1]);
-for (const name of names) { const m = await import(name); if (Object.keys(m).filter((k) => k !== 'default').length === 0) { console.error('пусто: ' + name); process.exit(1); } }"
+for (const name of names) { const m = await import(name); if (Object.keys(m).filter((k) => k !== 'default').length === 0) { console.error('empty: ' + name); process.exit(1); } }"
 NAMES_JSON="$(printf '%s\n' "${ENTRIES[@]}" | node -e 'console.log(JSON.stringify(require("fs").readFileSync(0, "utf8").trim().split("\n")))')"
 
 failures=0
@@ -150,7 +150,7 @@ module.exports = {
   maxWorkers: 2,
 };
 JS
-  # jest 30.5+ тянет @parcel/watcher с install-скриптом; pnpm 11+ без решения отказывает в установке.
+  # jest 30.5+ pulls in @parcel/watcher with an install script; pnpm 11+ refuses to install without a decision.
   cat >"${dir}/pnpm-workspace.yaml" <<'YAML'
 packages:
   - '.'
@@ -158,12 +158,12 @@ allowBuilds:
   '@parcel/watcher': false
 YAML
   (cd "${dir}" && pnpm install --prefer-offline --silent >"${dir}/install.log" 2>&1) || {
-    echo "${label}: установка не прошла"; tail -5 "${dir}/install.log"; failures=$((failures + 1)); return
+    echo "${label}: installation failed"; tail -5 "${dir}/install.log"; failures=$((failures + 1)); return
   }
   if (cd "${dir}" && node_modules/.bin/tsc -p tsconfig.json >"${dir}/tsc.log" 2>&1); then
-    echo "${label}: tsc — зелёный"
+    echo "${label}: tsc — green"
   else
-    echo "${label}: tsc — КРАСНЫЙ"; head -8 "${dir}/tsc.log"; failures=$((failures + 1))
+    echo "${label}: tsc — RED"; head -8 "${dir}/tsc.log"; failures=$((failures + 1))
   fi
   if [[ "${type}" == "module" ]]; then
     (cd "${dir}" && node --input-type=module -e "${RUNTIME_ESM}" "${NAMES_JSON}" >"${dir}/runtime.log" 2>&1) && ok=1 || ok=0
@@ -171,15 +171,15 @@ YAML
     (cd "${dir}" && node --input-type=commonjs -e "${RUNTIME_CJS}" "${NAMES_JSON}" >"${dir}/runtime.log" 2>&1) && ok=1 || ok=0
   fi
   if [[ "${ok}" == 1 ]]; then
-    echo "${label}: рантайм ${#ENTRIES[@]} входов — зелёный"
+    echo "${label}: runtime of ${#ENTRIES[@]} entry points — green"
   else
-    echo "${label}: рантайм входов — КРАСНЫЙ"; head -5 "${dir}/runtime.log"; failures=$((failures + 1))
+    echo "${label}: entry point runtime — RED"; head -5 "${dir}/runtime.log"; failures=$((failures + 1))
   fi
   if [[ "${jest}" == "jest" ]]; then
     if (cd "${dir}" && node_modules/.bin/jest --maxWorkers=2 >"${dir}/jest.log" 2>&1); then
-      echo "${label}: ts-jest — зелёный ($(grep -E '^Tests:' "${dir}/jest.log"))"
+      echo "${label}: ts-jest — green ($(grep -E '^Tests:' "${dir}/jest.log"))"
     else
-      echo "${label}: ts-jest — КРАСНЫЙ"; grep -E 'TS[0-9]+|Tests:' "${dir}/jest.log" | head -5; failures=$((failures + 1))
+      echo "${label}: ts-jest — RED"; grep -E 'TS[0-9]+|Tests:' "${dir}/jest.log" | head -5; failures=$((failures + 1))
     fi
   fi
 }
@@ -191,7 +191,7 @@ run_case bundler-esm esnext bundler module tsc-only
 run_case nodenext-esm nodenext nodenext module tsc-only
 
 if [[ "${failures}" -gt 0 ]]; then
-  echo "матрица потребителей: красных ${failures}"
+  echo "consumer matrix: ${failures} red"
   exit 1
 fi
-echo "матрица потребителей: все зелёные"
+echo "consumer matrix: all green"

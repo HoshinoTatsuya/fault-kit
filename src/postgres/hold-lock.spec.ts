@@ -4,7 +4,7 @@ import { freshDatabase } from '../testing/fresh-database';
 import { holdLock } from './hold-lock';
 import { LOCK_MODE } from './lock-mode.constant';
 
-/** Имя режима в pg_locks: 'ROW EXCLUSIVE' → 'RowExclusiveLock'. */
+/** The mode name in pg_locks: 'ROW EXCLUSIVE' → 'RowExclusiveLock'. */
 const lockName = (mode: string): string =>
   `${mode
     .toLowerCase()
@@ -12,7 +12,7 @@ const lockName = (mode: string): string =>
     .map((word) => word[0]?.toUpperCase() + word.slice(1))
     .join('')}Lock`;
 
-describe('holdLock — блокировка таблицы на настоящем Postgres', () => {
+describe('holdLock — a table lock on a real Postgres', () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;
   let client: Client;
 
@@ -29,7 +29,7 @@ describe('holdLock — блокировка таблицы на настояще
     await db.drop();
   });
 
-  it.each(Object.values(LOCK_MODE))('режим %s — именно он в pg_locks', async (mode) => {
+  it.each(Object.values(LOCK_MODE))('mode %s — exactly it in pg_locks', async (mode) => {
     await using held = await holdLock(db.url, 'locked', mode);
     const { rows } = await client.query(
       "SELECT mode, granted FROM pg_locks WHERE pid = $1 AND relation = 'locked'::regclass",
@@ -38,7 +38,7 @@ describe('holdLock — блокировка таблицы на настояще
     expect(rows).toEqual([{ mode: lockName(mode), granted: true }]);
   });
 
-  it('ACCESS EXCLUSIVE — читатель падает по lock_timeout; ACCESS SHARE — читатель проходит, ALTER падает', async () => {
+  it('ACCESS EXCLUSIVE — a reader fails by lock_timeout; ACCESS SHARE — a reader goes through, ALTER fails', async () => {
     {
       await using exclusive = await holdLock(db.url, 'locked', LOCK_MODE.accessExclusive);
       expect(exclusive.pid).toBeGreaterThan(0);
@@ -54,7 +54,7 @@ describe('holdLock — блокировка таблицы на настояще
     }
   });
 
-  it('таблица занята другим — держатель падает по своему lockTimeoutMs, а не висит', async () => {
+  it('the table is held by someone else — the holder fails by its own lockTimeoutMs instead of hanging', async () => {
     await using first = await holdLock(db.url, 'locked', LOCK_MODE.accessExclusive);
     expect(first.pid).toBeGreaterThan(0);
     await expect(
@@ -62,10 +62,8 @@ describe('holdLock — блокировка таблицы на настояще
     ).rejects.toMatchObject({ code: '55P03' });
   });
 
-  it('неизвестный режим — отказ до подключения', async () => {
-    await expect(holdLock(db.url, 'locked', 'TOTAL' as never)).rejects.toThrow(
-      'неизвестный режим блокировки',
-    );
+  it('an unknown mode is refused before connecting', async () => {
+    await expect(holdLock(db.url, 'locked', 'TOTAL' as never)).rejects.toThrow('unknown lock mode');
     await expect(holdLock(db.url, 'locked', LOCK_MODE.share, { lockTimeoutMs: -1 })).rejects.toThrow(
       RangeError,
     );

@@ -1,11 +1,11 @@
 import { FaultProxy } from '../tcp/fault-proxy';
 
 /**
- * «Redis отвечает медленно»: прокси к серверу с задержкой `latencyMs` в обе
- * стороны. Клиент подключается к `proxy.host:proxy.port`; задержку можно
- * менять на ходу (`proxy.latency(ms)`), заморозить (`freeze()`) — это
- * обычный `FaultProxy`. Медленным становится только этот путь: остальные
- * клиенты и административное соединение ходят напрямую.
+ * "Redis answers slowly": a proxy to the server with a `latencyMs` delay in both
+ * directions. The client connects to `proxy.host:proxy.port`; the delay can be
+ * changed on the fly (`proxy.latency(ms)`), frozen (`freeze()`) — it is
+ * an ordinary `FaultProxy`. Only this path becomes slow: other
+ * clients and the administrative connection go directly.
  */
 export const slowRedis = async (target: {
   readonly host: string;

@@ -1,4 +1,4 @@
-/** Имя DNS в метках без сжатия: `ns.example` → 2 'ns' 7 'example' 0. */
+/** A DNS name in labels without compression: `ns.example` → 2 'ns' 7 'example' 0. */
 export const dnsNameBytes = (name: string): Buffer =>
   Buffer.concat([
     ...name

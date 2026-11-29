@@ -4,23 +4,23 @@ import type { ProcessInfo } from './process-info.type';
 import { sameProcess } from './same-process';
 
 /**
- * Кого уборка `ShellWrappedProcess.close()` вправе добить поодиночке —
- * перепроверка по СВЕЖЕЙ таблице, снятой прямо перед сигналами:
- * - живой член группы `group`, кроме самой оболочки, — только пока оболочка
- *   НЕ подобрана (`shellReaped: false`): тогда номер группы зарезервирован за
- *   ней. После подбора группа могла опустеть, номер — достаться чужому
- *   лидеру, а тот — выйти, оставив своих членов живыми: «процесса с номером
- *   группы в таблице нет» не доказывает, что группа наша. Поэтому после
- *   подбора по группе не выбирается никто; члены группы попадают в `known`
- *   снимком, снятым ДО подбора;
- * - живой процесс, совпавший с ранее увиденным (`known`) по pid, моменту
- *   старта и команде.
+ * Whom the `ShellWrappedProcess.close()` cleanup may finish off one by one —
+ * a re-check against a FRESH table taken right before the signals:
+ * - a live member of the group `group`, except the shell itself, — only while the shell
+ *   is NOT reaped (`shellReaped: false`): then the group number is reserved for
+ *   it. After the reap the group may have become empty, the number may have gone to a foreign
+ *   leader, and that one may have exited, leaving its members alive: "there is no process with the group
+ *   number in the table" does not prove the group is ours. That is why after
+ *   the reap nobody is selected by the group; group members get into `known`
+ *   by a snapshot taken BEFORE the reap;
+ * - a live process that matches one seen earlier (`known`) by pid, start
+ *   time and command.
  *
- * Выборка, задевшая сам процесс спеки или его предков, — признак дефекта
- * выборки (потомок оболочки не может быть предком того, кто её запустил):
- * отказ без единого сигнала. Жертв больше `limit` — тоже отказ: сломанная
- * таблица процессов или фильтр, расширивший выборку, не должны превращаться
- * в SIGKILL сотне чужих процессов.
+ * A selection that touches the spec process itself or its ancestors is a sign of a selection
+ * defect (a descendant of the shell cannot be an ancestor of whoever started it):
+ * a refusal without a single signal. More victims than `limit` — a refusal too: a broken
+ * process table or a filter that widened the selection must not turn
+ * into a SIGKILL to a hundred foreign processes.
  */
 export const strayVictims = (
   table: readonly ProcessInfo[],
@@ -43,14 +43,14 @@ export const strayVictims = (
   const forbidden = victims.filter((info) => protectedPids.has(info.pid));
   if (forbidden.length > 0) {
     throw new Error(
-      `уборка задела процесс спеки или его предков (${forbidden.map((info) => info.pid).join(', ')}): ` +
-        'выборка неверна, сигналы не посланы',
+      `the cleanup touched the spec process or its ancestors (${forbidden.map((info) => info.pid).join(', ')}): ` +
+        'the selection is wrong, no signals were sent',
     );
   }
   if (victims.length > limit) {
     throw new Error(
-      `уборка нашла ${victims.length} процессов — больше потолка ${limit}: сигналы не посланы ` +
-        '(сломанная таблица процессов или выборка; если дерево действительно такое — поднимите killLimit)',
+      `the cleanup found ${victims.length} processes — more than the ceiling of ${limit}: no signals were sent ` +
+        '(a broken process table or selection; if the tree really is like that — raise killLimit)',
     );
   }
   return victims;

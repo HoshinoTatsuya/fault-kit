@@ -4,7 +4,7 @@ import { freshDatabase } from '../testing/fresh-database';
 import { holdSnapshot } from './hold-snapshot';
 import { horizonAge } from './horizon-age';
 
-/** VACUUM VERBOSE таблицы: сколько мёртвых строк убрано и сколько осталось неубираемыми. */
+/** VACUUM VERBOSE of a table: how many dead rows were removed and how many remained not removable. */
 const vacuum = async (client: Client, table: string): Promise<{ removed: number; notRemovable: number }> => {
   const notices: string[] = [];
   const listener = (notice: { message?: string | undefined }): void => {
@@ -20,12 +20,12 @@ const vacuum = async (client: Client, table: string): Promise<{ removed: number;
     .join('\n')
     .match(/tuples: (\d+) removed, \d+ remain, (\d+) are dead but not yet removable/);
   if (line === null) {
-    throw new Error(`в выводе VACUUM VERBOSE нет строки tuples: ${notices.join(' | ')}`);
+    throw new Error(`the VACUUM VERBOSE output has no tuples line: ${notices.join(' | ')}`);
   }
   return { removed: Number(line[1]), notRemovable: Number(line[2]) };
 };
 
-describe('holdSnapshot — держатель горизонта на настоящем Postgres', () => {
+describe('holdSnapshot — a horizon holder on a real Postgres', () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;
   let client: Client;
 
@@ -45,13 +45,13 @@ describe('holdSnapshot — держатель горизонта на насто
     await client.query('INSERT INTO bloat SELECT generate_series(1, 500)');
   };
 
-  it('контроль: без держателя VACUUM убирает все 500 мёртвых строк', async () => {
+  it('control: without a holder VACUUM removes all 500 dead rows', async () => {
     await refill();
     await client.query('DELETE FROM bloat');
     expect(await vacuum(client, 'bloat')).toEqual({ removed: 500, notRemovable: 0 });
   });
 
-  it('с держателем мёртвые строки НЕ убираются; после release — убираются все', async () => {
+  it('with a holder dead rows are NOT removed; after release all of them are removed', async () => {
     await refill();
     const holder = await holdSnapshot(db.url);
     try {
@@ -63,7 +63,7 @@ describe('holdSnapshot — держатель горизонта на насто
     expect(await vacuum(client, 'bloat')).toEqual({ removed: 500, notRemovable: 0 });
   });
 
-  it('horizonAge: держатель виден по pid, возраст растёт с каждой выданной транзакцией; после release — свободно', async () => {
+  it('horizonAge: the holder is visible by pid, the age grows with each assigned transaction; after release — free', async () => {
     const holder = await holdSnapshot(db.url, { applicationName: 'snapshot-under-test' });
     try {
       const before = await horizonAge(client);
@@ -84,11 +84,11 @@ describe('holdSnapshot — держатель горизонта на насто
     } finally {
       await holder.release();
     }
-    // База своя, таблица без автоочистки: после release горизонт не держит никто.
+    // The database is our own, the table is without autovacuum: after release nobody holds the horizon.
     expect(await horizonAge(client)).toEqual({ age: 0, holders: [] });
   });
 
-  it('release повторно — то же обещание; asyncDispose отпускает', async () => {
+  it('a repeated release — the same promise; asyncDispose releases', async () => {
     const holder = await holdSnapshot(db.url);
     const first = holder.release();
     expect(holder.release()).toBe(first);

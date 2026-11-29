@@ -7,24 +7,26 @@ import { watchTurns } from './watch-turns';
 import type { WindowOutcome } from './window-outcome.type';
 
 /**
- * Прожить окно до границы или до того, как работа завершилась, и вернуть,
- * что было с работой В МОМЕНТ границы.
+ * Live through the window until the boundary or until the work settled, and return
+ * what was going on with the work AT THE MOMENT of the boundary.
  *
- * Окно из оборотов проверяет исход после КАЖДОГО оборота. Окно-событие
- * снимает состояние работы прямо в колбэке события: работа, разрешённая
- * цепочкой микрозадач ПОСЛЕ границы, не засчитывается как успевшая (прежде
- * засчитывалось до трёх звеньев). Отказ обещания-границы — граница наступила,
- * но с `boundary: 'rejected'`: вызывающий решает, доказывает ли такое окно
- * что-нибудь. За окном-событием наблюдает `watchTurns`: прошло ли два оборота цикла.
+ * A window of turns checks the outcome after EACH turn. An event window
+ * takes the work's state right in the event callback: work resolved by
+ * a chain of microtasks AFTER the boundary does not count as having made it (previously
+ * up to three links counted). A rejection of the boundary promise means the boundary came,
+ * but with `boundary: 'rejected'`: the caller decides whether such a window proves
+ * anything. An event window is watched by `watchTurns`: whether two loop turns have passed.
  */
 export const runWindow = async <T>(work: Promise<T>, deadline: Deadline): Promise<WindowOutcome<T>> => {
   const observed = observeSettle(work);
   if ('turns' in deadline) {
     if (!Number.isSafeInteger(deadline.turns) || deadline.turns < 0) {
-      throw new RangeError(`число оборотов — целое неотрицательное, получено ${valueText(deadline.turns)}`);
+      throw new RangeError(
+        `the number of turns must be a non-negative integer, got ${valueText(deadline.turns)}`,
+      );
     }
-    // Сначала — опустошение очереди микрозадач (без единой макрозадачи): исход,
-    // пришедший цепочкой микрозадач, укладывается и в окно из нуля оборотов.
+    // First — draining the microtask queue (without a single macrotask): an outcome
+    // that came through a chain of microtasks fits even into a window of zero turns.
     await new Promise<void>((resolve) => afterMicrotaskDrain(resolve));
     for (let turn = 0; turn < deadline.turns && observed.state().kind === 'pending'; turn += 1) {
       await nextTurn();
@@ -37,7 +39,7 @@ export const runWindow = async <T>(work: Promise<T>, deadline: Deadline): Promis
       short: false,
     };
   }
-  // Своя пара оборотов — раньше любой макрозадачи, поставленной дальше: свидетель короче двух оборотов виден.
+  // Our own pair of turns — earlier than any macrotask set later: a witness shorter than two turns is visible.
   const turns = watchTurns();
   let drained = false;
   afterMicrotaskDrain(() => {

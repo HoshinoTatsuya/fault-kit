@@ -3,7 +3,7 @@
 [![npm](https://img.shields.io/npm/v/@hoshinotatsuya/fault-kit.svg)](https://www.npmjs.com/package/@hoshinotatsuya/fault-kit)
 [![CI](https://github.com/HoshinoTatsuya/fault-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/HoshinoTatsuya/fault-kit/actions/workflows/ci.yml)
 
-[Русская версия](README.ru.md) · [Changelog](CHANGELOG.md)
+[Russian version](README.ru.md) · [Changelog](CHANGELOG.md)
 
 Fault-injection primitives for specs — for the class of defects that "work until the network
 freezes". A unit test with a mock does not see them, and neither does code review. They show up
@@ -333,7 +333,7 @@ it('a process that ignores SIGTERM', async () => {
   failed tests.
 - Postgres 15–18 and Redis 7.4/8 are verified; Redis 6.2 is the theoretical minimum
   (`CLIENT PAUSE WRITE`), not run.
-- Failure messages are in Russian.
+- Failure messages are in English.
 
 ## Failure behaviour
 

@@ -1,9 +1,9 @@
 import type { ChildProcess } from 'node:child_process';
 
 /**
- * Реестр незавершённых процессов на настоящем процессе Node — один на все
- * копии модуля (реестр модулей jest на каждый файл спек, две версии пакета в
- * монорепозитории): слушатели выхода и сигналов ставятся ровно один раз.
+ * The registry of unfinished processes on the real Node process — one for all
+ * copies of the module (the jest module registry per spec file, two versions of the package in
+ * a monorepo): the exit and signal listeners are set up exactly once.
  */
 export interface ExitGuardRegistry {
   readonly live: Map<ChildProcess, () => void>;

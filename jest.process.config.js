@@ -1,8 +1,8 @@
 /**
- * Спеки процессов (`src/process/*.spec.ts`): код, который шлёт сигналы, —
- * только в одноразовом Linux-контейнере (`scripts/in-linux-container.sh`,
- * запуск — `pnpm run test:process`). На хосте их не запускает ни
- * `pnpm test`, ни прямой jest: основной конфиг исключает каталог.
+ * Process specs (`src/process/*.spec.ts`): code that sends signals runs
+ * only in a throwaway Linux container (`scripts/in-linux-container.sh`,
+ * run with `pnpm run test:process`). On the host neither
+ * `pnpm test` nor plain jest runs them: the main config excludes the directory.
  */
 const base = require('./jest.config.js');
 

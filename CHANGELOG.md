@@ -5,6 +5,21 @@ All notable changes to this package are documented here. The format follows
 with the pre-1.0 rule that a minor version may break the API (each such version has a
 **Migration** section).
 
+## [0.4.0] — 2026-11-29
+
+### Changed (breaking)
+- All messages are now in English: `FaultAssertionError` texts (for example
+  `work: did not settle before the deadline`, `the sets do not match: missing …, unexpected …`),
+  thrown `TypeError`/`RangeError`/`Error` texts, `BackendTerminationError` messages, refusal
+  texts of `LineReader`/`waitForLine`, code comments and test names. The default `label` of
+  `expectSettlesBefore` and `expectPendingThrough` is now `work`. This is breaking for anyone who
+  matches message text; match error classes (`FaultAssertionError`, `BackendTerminationError`,
+  `TypeError`, `RangeError`) instead.
+
+### Migration
+- Replace assertions or filters on the old Russian texts with the error class or the new English
+  texts.
+
 ## [0.3.3] — 2026-11-21
 
 ### Fixed

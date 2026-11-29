@@ -3,26 +3,26 @@ import { valueText } from '../value-text';
 import type { DockerDnsOptions } from './docker-dns-options.type';
 
 /**
- * Аргументы `docker run`, которые направляют getaddrinfo контейнера на
- * заданный адрес. По умолчанию — 127.0.0.1 ВНУТРИ контейнера: там процесс
- * спеки сам поднимает `FakeDnsServer` на порту 53 и управляет ответами
- * (молчание, задержка, адреса), и ни один пакет не уходит из контейнера.
+ * `docker run` arguments that point a container's getaddrinfo at
+ * a given address. By default — 127.0.0.1 INSIDE the container: there the spec process
+ * itself starts `FakeDnsServer` on port 53 and controls the answers
+ * (silence, delay, addresses), and not a single packet leaves the container.
  *
- * Вариант «DNS в никуда» для образа, где свой сервер не поднять, —
- * `nameserver` с адресом, пакеты на который сеть теряет (не отвечающий узел
- * частной сети). Он зависит от сети хоста: где маршрута нет, ядро ответит
- * «недоступно» сразу, и getaddrinfo откажет мгновенно, а не зависнет.
+ * The "DNS into nowhere" variant for an image where you cannot start your own server is
+ * a `nameserver` with an address whose packets the network loses (a non-answering node
+ * of a private network). It depends on the host network: where there is no route, the kernel answers
+ * "unreachable" right away, and getaddrinfo fails instantly instead of hanging.
  *
- * Домены поиска хоста в контейнер не попадают: без `search` — `--dns-search .`.
+ * The host's search domains do not get into the container: without `search` — `--dns-search .`.
  *
- * Работает на сети bridge по умолчанию (resolv.conf пишется как есть); в
- * пользовательской сети docker отвечает встроенным DNS 127.0.0.11 и
- * пересылает запросы — заданный адрес будет вышестоящим, а не первым.
+ * Works on the default bridge network (resolv.conf is written as is); in
+ * a user-defined network docker answers with the built-in DNS 127.0.0.11 and
+ * forwards the queries — the given address will be the upstream, not the first one.
  */
 export const dockerDnsArgs = (options: DockerDnsOptions = {}): readonly string[] => {
   const nameserver = options.nameserver ?? '127.0.0.1';
   if (typeof nameserver !== 'string' || (!isIPv4(nameserver) && !isIPv6(nameserver))) {
-    throw new TypeError(`адрес сервера DNS — IP, получено ${valueText(nameserver)}`);
+    throw new TypeError(`the DNS server address must be an IP, got ${valueText(nameserver)}`);
   }
   const args = ['--dns', nameserver];
   for (const [option, value, min] of [
@@ -34,15 +34,15 @@ export const dockerDnsArgs = (options: DockerDnsOptions = {}): readonly string[]
       continue;
     }
     if (!Number.isSafeInteger(value) || value < min || (option === 'ndots' && value > 15)) {
-      throw new RangeError(`${option} — целое число не меньше ${min}, получено ${valueText(value)}`);
+      throw new RangeError(`${option} must be an integer no less than ${min}, got ${valueText(value)}`);
     }
     args.push('--dns-option', `${option}:${value}`);
   }
   const search = options.search ?? [];
   if (search.length === 0) {
-    // Без своего списка docker передал бы контейнеру домены поиска ХОСТА: на облачной машине
-    // getaddrinfo после отказа повторял имя с их суффиксом (silent.test.<регион>.compute.internal)
-    // — набор запросов и время ожидания зависели от машины. `.` — «доменов поиска нет».
+    // Without our own list docker would pass the HOST's search domains to the container: on a cloud machine
+    // getaddrinfo retried the name with their suffix after a refusal (silent.test.<region>.compute.internal)
+    // — the set of queries and the wait time depended on the machine. `.` means "no search domains".
     args.push('--dns-search', '.');
   }
   for (const domain of search) {
@@ -50,7 +50,7 @@ export const dockerDnsArgs = (options: DockerDnsOptions = {}): readonly string[]
       typeof domain !== 'string' ||
       !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i.test(domain)
     ) {
-      throw new TypeError(`домен поиска — имя DNS, получено ${valueText(domain)}`);
+      throw new TypeError(`a search domain must be a DNS name, got ${valueText(domain)}`);
     }
     args.push('--dns-search', domain);
   }

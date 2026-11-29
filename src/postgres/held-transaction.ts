@@ -4,25 +4,25 @@ import { holderTimeoutMs } from './holder-timeout-ms';
 import type { PgConnection } from './pg-connection.type';
 
 /**
- * Открытая транзакция на отдельном соединении, которую держат, пока спека не
- * отпустит. Соединение своё, а не из пула вызывающего: держатель — это другой
- * клиент базы, как и в отказе, который он изображает.
+ * An open transaction on a separate connection that is held until the spec
+ * releases it. The connection is its own, not from the caller's pool: the holder is another
+ * database client, as in the failure it imitates.
  *
- * `pid` и `applicationName` — то, что видит СЕРВЕР: оба читаются внутри
- * транзакции держателя последним запросом (за пулером в режиме транзакций
- * запрос до BEGIN попал бы на другой серверный процесс), имя ставится
- * `set_config(…, true)` — локально в транзакции, соседям по пулеру не
- * достаётся.
+ * `pid` and `applicationName` are what the SERVER sees: both are read inside
+ * the holder's transaction by the last query (behind a pooler in transaction mode
+ * a query before BEGIN would land on another server process), the name is set with
+ * `set_config(…, true)` — locally in the transaction, neighbours on the pooler do not
+ * get it.
  *
- * `release()` — ROLLBACK и закрытие соединения; разрешается, когда сервер
- * подтвердил откат, то есть горизонт и блокировки к этому моменту уже
- * отпущены (закрыть сокет без отката недостаточно: сервер заметит разрыв
- * позже, и следующий шаг спеки увидит держателя ещё живым). Повторный вызов —
- * тот же результат. Не уложился в `timeoutMs` (держатель за замёрзшим
- * прокси) — соединение разорвано, отказ: откат не подтверждён. Соединение,
- * оборванное сервером (`terminateBackends`,
- * `idle_in_transaction_session_timeout`), не роняет процесс: ошибка видна в
- * `lostWith`, `release()` его просто закрывает.
+ * `release()` is ROLLBACK and closing the connection; it resolves when the server
+ * has confirmed the rollback, that is, the horizon and the locks have already been
+ * released by then (closing the socket without a rollback is not enough: the server notices the break
+ * later, and the next step of the spec would see the holder still alive). A repeated call gives
+ * the same result. Did not make it within `timeoutMs` (the holder behind a frozen
+ * proxy) — the connection is broken, a refusal: the rollback is not confirmed. A connection
+ * broken by the server (`terminateBackends`,
+ * `idle_in_transaction_session_timeout`) does not crash the process: the error is visible in
+ * `lostWith`, `release()` simply closes it.
  */
 export class HeldTransaction implements AsyncDisposable {
   private _lostWith: Error | undefined;
@@ -34,32 +34,32 @@ export class HeldTransaction implements AsyncDisposable {
     private readonly _client: Client,
     public readonly pid: number,
     public readonly applicationName: string,
-    /** Номер транзакции, если он выдан (`holdWriter`); у держателя без записи — `undefined`. */
+    /** The transaction id, if one was assigned (`holdWriter`); for a holder without a write — `undefined`. */
     public readonly xid: string | undefined,
     private readonly _timeoutMs: number,
   ) {
     this._lost = new Promise<Error>((resolve, reject) => {
       this._notLost = reject;
       const lose = (error: Error): void => {
-        // Ошибка или закрытие во время своего release() — не обрыв сервером.
+        // An error or a close during our own release() is not a break by the server.
         if (this._released === undefined) {
           this._lostWith ??= error;
           resolve(error);
         }
       };
-      // pg сам превращает закрытие без ErrorResponse (FIN сервера или балансировщика) в 'error'
-      // «Connection terminated unexpectedly» — это проверено спекой, второй подписки не нужно.
+      // pg itself turns a close without ErrorResponse (a FIN of the server or a balancer) into an 'error'
+      // "Connection terminated unexpectedly" — this is checked by a spec, a second subscription is not needed.
       _client.on('error', lose);
     });
     this._lost.catch(() => undefined);
   }
 
   /**
-   * Открыть соединение, начать транзакцию `begin`, поставить имя приложения и
-   * выполнить `statements` по порядку; отказ любого шага или потолок
-   * `timeoutMs` — соединение закрыто (или разорвано), отказ наружу. Имя:
-   * явное `applicationName.explicit`, иначе то, что сервер получил из
-   * настроек соединения, иначе `applicationName.fallback`.
+   * Open a connection, begin a transaction `begin`, set the application name and
+   * run `statements` in order; a refusal of any step or the `timeoutMs`
+   * ceiling — the connection is closed (or broken), the refusal propagates. The name:
+   * the explicit `applicationName.explicit`, otherwise what the server got from
+   * the connection settings, otherwise `applicationName.fallback`.
    */
   public static async open(
     connection: PgConnection,
@@ -87,7 +87,7 @@ export class HeldTransaction implements AsyncDisposable {
       );
       const row = rows[0];
       if (row === undefined) {
-        throw new Error('pg_backend_pid() не вернул строку');
+        throw new Error('pg_backend_pid() did not return a row');
       }
       return new HeldTransaction(client, row.pid, row.name, row.xid ?? undefined, ceiling);
     })();
@@ -96,24 +96,24 @@ export class HeldTransaction implements AsyncDisposable {
         opening,
         ceiling,
         client,
-        `держатель не открылся за ${ceiling} мс`,
+        `the holder did not open within ${ceiling} ms`,
       );
     } catch (error) {
-      await HeldTransaction._within(client.end(), ceiling, client, 'закрытие').catch(() => undefined);
+      await HeldTransaction._within(client.end(), ceiling, client, 'close').catch(() => undefined);
       throw error;
     }
   }
 
-  /** Ошибка, с которой сервер оборвал соединение держателя; `undefined` — соединение живо. */
+  /** The error with which the server broke the holder's connection; `undefined` — the connection is alive. */
   public get lostWith(): Error | undefined {
     return this._lostWith;
   }
 
   /**
-   * Событие «сервер оборвал соединение держателя» (ошибкой или закрытием без
-   * ErrorResponse) — для утверждений вида «таймаут простаивающей транзакции
-   * сработал» без опроса. Держатель освобождён `release()` без обрыва —
-   * отказ, а не вечное ожидание: закрытие по нашей инициативе — не обрыв.
+   * The event "the server broke the holder's connection" (with an error or a close without
+   * ErrorResponse) — for assertions like "the idle transaction timeout
+   * fired" without polling. The holder released by `release()` without a break is
+   * a refusal, not an eternal wait: a close on our initiative is not a break.
    */
   public whenLost(): Promise<Error> {
     return this._lost;
@@ -126,11 +126,11 @@ export class HeldTransaction implements AsyncDisposable {
           await this._client.query('ROLLBACK').catch(() => undefined);
         }
         await this._client.end().catch(() => undefined);
-        this._notLost(new Error(`держатель ${this.pid} освобождён: обрыва не было`));
+        this._notLost(new Error(`holder ${this.pid} was released: there was no break`));
       })(),
       this._timeoutMs,
       this._client,
-      `откат держателя ${this.pid} не подтверждён за ${this._timeoutMs} мс: соединение разорвано`,
+      `the rollback of holder ${this.pid} was not confirmed within ${this._timeoutMs} ms: the connection is broken`,
     );
     return this._released;
   }
@@ -139,7 +139,7 @@ export class HeldTransaction implements AsyncDisposable {
     return this.release();
   }
 
-  /** Работа под потолком: не уложилась — сокет соединения разорван (иначе `end()` ждал бы вечно), отказ с `message`. */
+  /** Work under a ceiling: if it did not make it, the connection socket is broken (otherwise `end()` would wait forever), a refusal with `message`. */
   private static _within<T>(work: Promise<T>, ms: number, client: Client, message: string): Promise<T> {
     let timer: NodeJS.Timeout | undefined;
     const ceiling = new Promise<never>((_, reject) => {

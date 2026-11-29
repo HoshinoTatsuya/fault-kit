@@ -1,7 +1,7 @@
 /**
- * Программа, которая не завершается по SIGTERM: печатает `ready <pid>`, когда
- * обработчик уже стоит (сигнал раньше этого убил бы её по умолчанию), и
- * `term <pid>` на каждый SIGTERM. Живёт до SIGKILL.
+ * A program that does not exit on SIGTERM: it prints `ready <pid>` when
+ * the handler is already installed (a signal before that would kill it by default), and
+ * `term <pid>` on each SIGTERM. It lives until SIGKILL.
  */
 export const SIGTERM_IGNORER_SCRIPT = [
   "process.on('SIGTERM', () => process.stdout.write('term ' + process.pid + '\\n'));",

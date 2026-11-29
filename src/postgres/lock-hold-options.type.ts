@@ -1,14 +1,14 @@
 import type { HolderBaseOptions } from './holder-base-options.type';
 
 /**
- * Настройки держателей блокировки (`holdLock`, `holdWriter`).
- * `lockTimeoutMs` — сколько ждать саму блокировку, если таблицу уже держит
- * кто-то другой (0 — без потолка, тогда ожидание ограничивает `timeoutMs`);
- * заданный явно, обязан быть меньше `timeoutMs`. `only` — `LOCK TABLE
- * ONLY`: только сама таблица, без секций и наследников (по умолчанию
- * блокируются и они — так же, как их заблокировал бы DDL по родителю).
- * Без `lockTimeoutMs` — 5000, но не больше половины `timeoutMs` (при
- * `timeoutMs` меньше 2 — без своего потолка).
+ * Options of lock holders (`holdLock`, `holdWriter`).
+ * `lockTimeoutMs` — how long to wait for the lock itself if someone else already holds
+ * the table (0 — no ceiling, then the wait is bounded by `timeoutMs`);
+ * when set explicitly, it must be less than `timeoutMs`. `only` — `LOCK TABLE
+ * ONLY`: only the table itself, without partitions and children (by default
+ * they are locked too — the same way DDL on the parent would lock them).
+ * Without `lockTimeoutMs` — 5000, but no more than half of `timeoutMs` (with
+ * `timeoutMs` less than 2 — without its own ceiling).
  */
 export interface LockHoldOptions extends HolderBaseOptions {
   readonly lockTimeoutMs?: number;

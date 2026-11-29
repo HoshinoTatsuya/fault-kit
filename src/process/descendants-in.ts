@@ -2,9 +2,9 @@ import { isZombie } from './is-zombie';
 import type { ProcessInfo } from './process-info.type';
 
 /**
- * Потомки `pid` по таблице (по цепочке родителей, транзитивно), без самого
- * процесса и без зомби. Чистая функция над одной таблицей: снимок потомков и
- * членов группы берётся из ОДНОГО чтения таблицы.
+ * Descendants of `pid` by the table (by the parent chain, transitively), without the
+ * process itself and without zombies. A pure function over one table: the snapshot of descendants and
+ * group members is taken from ONE table read.
  */
 export const descendantsIn = (table: readonly ProcessInfo[], pid: number): readonly ProcessInfo[] => {
   const alive = table.filter((info) => !isZombie(info));

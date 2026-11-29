@@ -9,10 +9,10 @@ import { addressToBytes } from './address-to-bytes';
 import { dockerDnsArgs } from './docker-dns-args';
 import { FakeDnsServer } from './fake-dns-server';
 
-/** Резолверы спеки: после теста их запросы отменяются (`cancel()`), иначе запрос к молчащему серверу живёт до потолка. */
+/** The spec's resolvers: after the test their queries are cancelled (`cancel()`), otherwise a query to a silent server lives until the ceiling. */
 const resolvers = new Set<Resolver>();
 
-/** Резолвер c-ares на заданный сервер: одна попытка, потолок `timeout` мс. */
+/** A c-ares resolver for a given server: one attempt, a ceiling of `timeout` ms. */
 const resolverFor = (server: FakeDnsServer, timeout = 10_000): Resolver => {
   const resolver = new Resolver({ timeout, tries: 1 });
   resolver.setServers([server.address]);
@@ -20,7 +20,7 @@ const resolverFor = (server: FakeDnsServer, timeout = 10_000): Resolver => {
   return resolver;
 };
 
-/** Запрос A по TCP руками: c-ares идёт в TCP только при усечении, а TCP-путь сервера тоже надо проверить. */
+/** An A query over TCP by hand: c-ares goes to TCP only on truncation, and the server's TCP path must be checked too. */
 const queryOverTcp = (port: number, name: string): Promise<Buffer> =>
   new Promise((resolve, reject) => {
     const labels = name
@@ -60,18 +60,18 @@ describe('FakeDnsServer', () => {
     resolvers.clear();
     await server.close();
     await witness.close();
-    // Тест освобождает всё, что открыл, включая запросы своих резолверов: запрос к
-    // молчащему серверу держал воркер jest до потолка резолвера (до 120 с) после файла.
+    // The test releases everything it opened, including the queries of its resolvers: a query to
+    // a silent server held the jest worker until the resolver's ceiling (up to 120 s) after the file.
     expect(resourcesLeft(baseline, await settledResources())).toEqual({});
   });
 
-  /** Свидетель окна: соседний сервер ответил N раз. */
+  /** A window witness: the neighbouring server answered N times. */
   const witnessAnswers = (count: number): Promise<void> => {
     const resolver = resolverFor(witness);
     return roundTrips(count, () => resolver.resolve4('witness.test'));
   };
 
-  it('отдаёт заданные адреса: A — IPv4, AAAA — IPv6; регистр и точка в конце не важны', async () => {
+  it('returns the given addresses: A — IPv4, AAAA — IPv6; the case and the trailing dot do not matter', async () => {
     const resolver = resolverFor(server);
     expect(await resolver.resolve4('api.test')).toEqual(['10.1.2.3']);
     expect(await resolver.resolve6('API.test.')).toEqual(['2001:db8::7']);
@@ -81,46 +81,46 @@ describe('FakeDnsServer', () => {
     ]);
   });
 
-  it('неизвестное имя — NXDOMAIN (ENOTFOUND); имя без адресов семейства — ENODATA', async () => {
+  it('an unknown name — NXDOMAIN (ENOTFOUND); a name without addresses of the family — ENODATA', async () => {
     server.answer({ 'v4only.test': ['10.0.0.1'] });
     const resolver = resolverFor(server);
     await expect(resolver.resolve4('missing.test')).rejects.toMatchObject({ code: 'ENOTFOUND' });
     await expect(resolver.resolve6('v4only.test')).rejects.toMatchObject({ code: 'ENODATA' });
   });
 
-  it('silence: запрос дошёл (событие), ответа нет, пока соседний сервер ответил 10 раз', async () => {
+  it('silence: the query arrived (an event), there is no answer while the neighbouring server answered 10 times', async () => {
     server.silence();
     const pending = resolverFor(server).resolve4('api.test');
     await server.waitForQueries(1);
-    await expectPendingThrough(pending, witnessAnswers(10), 'resolve4 у молчащего сервера');
+    await expectPendingThrough(pending, witnessAnswers(10), 'resolve4 at a silent server');
     expect(server.queries()).toHaveLength(1);
     pending.catch(() => undefined);
   });
 
-  it('silence: резолвер с потолком получает ETIMEOUT, а не ответ', async () => {
+  it('silence: a resolver with a ceiling gets ETIMEOUT, not an answer', async () => {
     server.silence();
     await expect(resolverFor(server, 200).resolve4('api.test')).rejects.toMatchObject({ code: 'ETIMEOUT' });
     expect(server.queries().length).toBeGreaterThanOrEqual(1);
   });
 
-  it('respond после silence — снова отвечает', async () => {
+  it('respond after silence — it answers again', async () => {
     server.silence();
     await expect(resolverFor(server, 100).resolve4('api.test')).rejects.toMatchObject({ code: 'ETIMEOUT' });
     server.respond();
     expect(await resolverFor(server).resolve4('api.test')).toEqual(['10.1.2.3']);
   });
 
-  it('delay: ответ задержан, пока соседний сервер ответил 10 раз; малая задержка — верный ответ', async () => {
+  it('delay: the answer is delayed while the neighbouring server answered 10 times; a small delay — a correct answer', async () => {
     server.delay(60_000);
     const pending = resolverFor(server, 120_000).resolve4('api.test');
     await server.waitForQueries(1);
-    await expectPendingThrough(pending, witnessAnswers(10), 'resolve4 у медленного сервера');
+    await expectPendingThrough(pending, witnessAnswers(10), 'resolve4 at a slow server');
     pending.catch(() => undefined);
     server.delay(5);
     expect(await resolverFor(server).resolve4('api.test')).toEqual(['10.1.2.3']);
   });
 
-  it('TCP: тот же порт, ответ с длиной впереди', async () => {
+  it('TCP: the same port, an answer with the length in front', async () => {
     const response = await queryOverTcp(server.port, 'api.test');
     expect(response.readUInt16BE(0)).toBe(0x1234);
     expect(response.readUInt16BE(2) & 0x000f).toBe(0);
@@ -129,18 +129,18 @@ describe('FakeDnsServer', () => {
     expect(server.queries()).toEqual([{ name: 'api.test', type: 1, transport: 'tcp' }]);
   });
 
-  it('answer: не адрес — отказ сразу, а не «нет записи»', () => {
-    expect(() => server.answer({ 'x.test': ['10.0.0.256'] })).toThrow('не адрес');
+  it('answer: not an address — a refusal right away, not "no record"', () => {
+    expect(() => server.answer({ 'x.test': ['10.0.0.256'] })).toThrow('not an IPv4/IPv6 address');
   });
 
-  it('waitForQueries после close — отказ, а не вечное ожидание', async () => {
+  it('waitForQueries after close — a refusal, not an eternal wait', async () => {
     const waiting = server.waitForQueries(5);
     await server.close();
-    await expect(waiting).rejects.toThrow('сервер DNS закрыт');
-    await expect(server.waitForQueries(1)).rejects.toThrow('сервер DNS закрыт');
+    await expect(waiting).rejects.toThrow('the DNS server is closed');
+    await expect(server.waitForQueries(1)).rejects.toThrow('the DNS server is closed');
   });
 
-  it('close: отложенные ответы, TCP-соединения и сокеты освобождены', async () => {
+  it('close: deferred answers, TCP connections and sockets are released', async () => {
     const baseline = await settledResources();
     const probe = await FakeDnsServer.start({ records: { 'a.test': ['10.0.0.1'] } });
     probe.delay(60_000);
@@ -171,18 +171,18 @@ describe('addressToBytes', () => {
     expect([...addressToBytes(address)]).toEqual(bytes);
   });
 
-  it('не адрес — отказ', () => {
+  it('not an address — a refusal', () => {
     expect(() => addressToBytes('example.test')).toThrow(TypeError);
   });
 });
 
 describe('dockerDnsArgs', () => {
-  it('по умолчанию — 127.0.0.1 внутри контейнера, без опций и без доменов поиска хоста', () => {
+  it("by default — 127.0.0.1 inside the container, without options and without the host's search domains", () => {
     expect(dockerDnsArgs()).toEqual(['--dns', '127.0.0.1', '--dns-search', '.']);
     expect(dockerDnsArgs({ search: [] })).toEqual(['--dns', '127.0.0.1', '--dns-search', '.']);
   });
 
-  it('свои домены поиска — только они', () => {
+  it('our own search domains — only they', () => {
     expect(dockerDnsArgs({ search: ['corp.test', 'svc.test'] })).toEqual([
       '--dns',
       '127.0.0.1',
@@ -193,7 +193,7 @@ describe('dockerDnsArgs', () => {
     ]);
   });
 
-  it('опции resolv.conf и свой адрес', () => {
+  it('resolv.conf options and our own address', () => {
     expect(dockerDnsArgs({ nameserver: '10.255.255.1', timeoutSeconds: 1, attempts: 2 })).toEqual([
       '--dns',
       '10.255.255.1',
@@ -206,7 +206,7 @@ describe('dockerDnsArgs', () => {
     ]);
   });
 
-  it('не IP и неположительные числа — отказ', () => {
+  it('not an IP and non-positive numbers — a refusal', () => {
     expect(() => dockerDnsArgs({ nameserver: 'dns.test' })).toThrow(TypeError);
     expect(() => dockerDnsArgs({ attempts: 0 })).toThrow(RangeError);
     expect(() => dockerDnsArgs({ timeoutSeconds: 1.5 })).toThrow(RangeError);

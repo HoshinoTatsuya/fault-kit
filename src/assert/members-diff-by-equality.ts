@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 import type { MembersDiff } from './members-diff.type';
 
-/** Мультимножества попарным `isDeepStrictEqual`: каждый фактический элемент снимает ПЕРВЫЙ равный ожидаемый. */
+/** Multisets by pairwise `isDeepStrictEqual`: each actual element removes the FIRST equal expected one. */
 export const membersDiffByEquality = <T>(actual: Iterable<T>, expected: Iterable<T>): MembersDiff<T> => {
   const pending = [...expected];
   const unexpected: T[] = [];

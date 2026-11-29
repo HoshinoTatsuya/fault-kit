@@ -1,6 +1,6 @@
 import type { ProcessInfo } from './process-info.type';
 
-/** pid процесса и всех его предков по таблице (цепочка ppid до корня или до цикла). */
+/** The pid of a process and all its ancestors by the table (the ppid chain up to the root or a cycle). */
 export const ancestorsOf = (pid: number, table: readonly ProcessInfo[]): ReadonlySet<number> => {
   const byPid = new Map(table.map((info) => [info.pid, info]));
   const chain = new Set<number>();

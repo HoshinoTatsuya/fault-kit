@@ -1,13 +1,13 @@
 import type { SettleState } from './settle-state.type';
 
 /**
- * Исход окна. `state` — что было с работой В МОМЕНТ границы (или когда она
- * завершилась раньше границы). `boundary`: `reached` — граница наступила
- * (событие разрешилось или обороты кончились), `rejected` — обещание-граница
- * отказало (`reason`), `settled-first` — работа завершилась раньше границы.
- * `immediate` — событие-граница разрешилось сразу, не дав циклу событий ни
- * одной макрозадачи: окно нулевой длины. `short` — окно-событие закрыл сам цикл
- * (`setImmediate`, `nextTick`) раньше двух оборотов (у окна из оборотов —
+ * The outcome of a window. `state` — what was going on with the work AT THE MOMENT of the boundary (or when it
+ * settled before the boundary). `boundary`: `reached` — the boundary came
+ * (the event resolved or the turns ran out), `rejected` — the boundary promise
+ * rejected (`reason`), `settled-first` — the work settled before the boundary.
+ * `immediate` — the boundary event resolved right away without giving the event loop a single
+ * macrotask: a zero-length window. `short` — the event window was closed by the loop itself
+ * (`setImmediate`, `nextTick`) earlier than two turns (for a window of turns —
  * `false`).
  */
 export interface WindowOutcome<T> {

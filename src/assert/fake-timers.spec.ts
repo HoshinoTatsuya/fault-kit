@@ -7,17 +7,17 @@ import { nextTurn } from './next-turn';
 import { turnsDuring } from './turns-during';
 
 /**
- * Под фальшивыми таймерами jest (`jest.useFakeTimers()`) глобальные
- * `setImmediate`, `nextTick` и `queueMicrotask` подменены и без
- * `jest.advanceTimersByTime` не срабатывают. Обороты пакета идут по
- * настоящему циклу событий (`setImmediate` модуля `node:timers`, `nextTick`
- * настоящего процесса): утверждения работают, а не висят до таймаута теста.
- * Потолок каждой проверки — 5 с: прежде они висели.
+ * Under jest fake timers (`jest.useFakeTimers()`) the global
+ * `setImmediate`, `nextTick` and `queueMicrotask` are substituted and do not fire without
+ * `jest.advanceTimersByTime`. The package's turns go by the
+ * real event loop (`setImmediate` of the `node:timers` module, `nextTick` of
+ * the real process): the assertions work instead of hanging until the test timeout.
+ * The ceiling of each check is 5 s: previously they hung.
  */
 describe.each([
-  ['современные', { legacyFakeTimers: false }],
-  ['устаревшие (legacy)', { legacyFakeTimers: true }],
-])('фальшивые таймеры jest: %s', (_name, config) => {
+  ['modern', { legacyFakeTimers: false }],
+  ['legacy', { legacyFakeTimers: true }],
+])('jest fake timers: %s', (_name, config) => {
   beforeEach(() => {
     jest.useFakeTimers(config);
   });
@@ -26,24 +26,24 @@ describe.each([
     jest.useRealTimers();
   });
 
-  it('nextTurn и окно из оборотов не висят', async () => {
+  it('nextTurn and a window of turns do not hang', async () => {
     await nextTurn();
     await expect(expectPendingThrough(new Promise(() => undefined), { turns: 5 })).resolves.toBeUndefined();
     await expect(expectSettlesBefore(new Promise(() => undefined), { turns: 5 })).rejects.toThrow(
       FaultAssertionError,
     );
-    expect(await expectSettlesBefore(Promise.resolve('сразу'), { turns: 5 })).toBe('сразу');
+    expect(await expectSettlesBefore(Promise.resolve('right away'), { turns: 5 })).toBe('right away');
   }, 5000);
 
-  it('окно-событие: проверка «окно нулевой длины» и ввод-вывод работают', async () => {
+  it('an event window: the "zero-length window" check and I/O work', async () => {
     await expect(expectPendingThrough(new Promise(() => undefined), Promise.resolve())).rejects.toThrow(
-      'окно нулевой длины',
+      'a zero-length window',
     );
     const server = createServer((socket) => socket.pipe(socket));
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const address = server.address();
     if (address === null || typeof address === 'string') {
-      throw new Error('нет порта');
+      throw new Error('no port');
     }
     const socket = connect(address.port, '127.0.0.1');
     try {
@@ -59,7 +59,7 @@ describe.each([
     }
   }, 5000);
 
-  it('turnsDuring считает обороты', async () => {
+  it('turnsDuring counts turns', async () => {
     const report = await turnsDuring(async () => {
       await nextTurn();
       await nextTurn();

@@ -4,14 +4,14 @@ import type { HolderOptions } from './holder-options.type';
 import type { PgConnection } from './pg-connection.type';
 
 /**
- * Соединение в состоянии `idle in transaction`: BEGIN, один запрос, тишина.
- * Изоляция READ COMMITTED задана явно: при `default_transaction_isolation`
- * REPEATABLE READ или SERIALIZABLE (роль, база, параметры соединения) первый
- * запрос взял бы снимок на всю транзакцию. Снимка между запросами нет,
- * поэтому горизонт он НЕ держит (`backend_xmin` пуст — проверено спекой при
- * любом уровне по умолчанию), — для этого есть `holdSnapshot`. Нужен для
- * проверок `idle_in_transaction_session_timeout`, мониторинга и пулеров,
- * считающих такие соединения.
+ * A connection in the `idle in transaction` state: BEGIN, one query, silence.
+ * The isolation READ COMMITTED is set explicitly: with `default_transaction_isolation`
+ * REPEATABLE READ or SERIALIZABLE (a role, a database, connection parameters) the first
+ * query would take a snapshot for the whole transaction. There is no snapshot between queries,
+ * so it does NOT hold the horizon (`backend_xmin` is empty — checked by a spec at
+ * any default level) — `holdSnapshot` is for that. It is needed for
+ * checks of `idle_in_transaction_session_timeout`, monitoring and poolers
+ * that count such connections.
  */
 export const idleInTransaction = async (
   connection: PgConnection,

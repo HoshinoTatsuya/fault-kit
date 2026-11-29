@@ -1,6 +1,6 @@
 import { deepFreeze } from '../deep-freeze';
 
-/** Режимы `LOCK TABLE` (таблица конфликтов — документация Postgres, «Table-Level Locks»). */
+/** `LOCK TABLE` modes (the conflict table is in the Postgres documentation, "Table-Level Locks"). */
 export const LOCK_MODE = deepFreeze({
   accessShare: 'ACCESS SHARE',
   rowShare: 'ROW SHARE',

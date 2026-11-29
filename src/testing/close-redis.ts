@@ -1,24 +1,24 @@
 import type { Redis } from 'ioredis';
 
 /**
- * Закрыть клиент ioredis так, чтобы после него не осталось ни сокета, ни
- * таймера: QUIT и ожидание 'end' (сокет закрыт).
+ * Close an ioredis client so that neither a socket nor a timer remains after it:
+ * QUIT and waiting for 'end' (the socket is closed).
  *
- * `disconnect()` здесь не годится. Клиента, оборванного сервером
- * (`killClients`), ioredis переподключает; `disconnect()` в это время зовёт
- * `stream.end()` на уже закрытом сокете и ставит таймер `disconnectTimeout`
- * (2 с), который снимается только событием 'close' этого сокета — а оно уже
- * было. Таймер держал воркер jest после файла, и jest снимал его силой;
- * 'end' при этом не приходит вовсе. Поэтому переподключающийся клиент
- * сначала дожидается 'ready' и только потом уходит по QUIT.
+ * `disconnect()` will not do here. A client broken by the server
+ * (`killClients`) is reconnected by ioredis; `disconnect()` at that time calls
+ * `stream.end()` on an already closed socket and sets the `disconnectTimeout` timer
+ * (2 s), which is cleared only by the 'close' event of that socket — and it has already
+ * happened. The timer held the jest worker after the file, and jest removed it by force;
+ * 'end' does not come at all in this case. That is why a reconnecting client
+ * first waits for 'ready' and only then leaves with QUIT.
  *
- * Два случая, когда 'ready' не наступит никогда:
- * - `lazyConnect` без единой команды (status `wait`): сокета нет —
- *   `disconnect()` закрывает сразу, без таймера, и шлёт 'end';
- * - сервер недоступен (замёрзший прокси, закрытый порт) и `retryStrategy`
- *   не сдаётся: ожидание 'ready' ограничено `readyTimeoutMs`, после него —
- *   `disconnect()` (переподключений больше нет; таймер `disconnectTimeout`
- *   прежнего сокета доживает свои 2 с — это лучше вечного ожидания).
+ * Two cases when 'ready' never comes:
+ * - `lazyConnect` without a single command (status `wait`): there is no socket —
+ *   `disconnect()` closes right away, without a timer, and sends 'end';
+ * - the server is unavailable (a frozen proxy, a closed port) and `retryStrategy`
+ *   does not give up: waiting for 'ready' is bounded by `readyTimeoutMs`, after it —
+ *   `disconnect()` (no more reconnects; the `disconnectTimeout` timer of
+ *   the previous socket lives out its 2 s — that is better than an eternal wait).
  */
 export const closeRedis = async (client: Redis, { readyTimeoutMs = 5_000 } = {}): Promise<void> => {
   if (client.status === 'end') {
@@ -31,7 +31,7 @@ export const closeRedis = async (client: Redis, { readyTimeoutMs = 5_000 } = {})
     return;
   }
   if (client.status !== 'ready') {
-    // 'end' вместо 'ready' — клиент без переподключения (retryStrategy вернула null): закрывать нечего.
+    // 'end' instead of 'ready' — a client without reconnecting (retryStrategy returned null): there is nothing to close.
     const event = await new Promise<'ready' | 'end' | 'timeout'>((resolve) => {
       const ready = (): void => settle('ready');
       const end = (): void => settle('end');
@@ -54,7 +54,7 @@ export const closeRedis = async (client: Redis, { readyTimeoutMs = 5_000 } = {})
     }
   }
   const ended = new Promise((resolve) => client.once('end', resolve));
-  // Отказ QUIT (сервер оборвал соединение раньше ответа) — тоже закрытие: дальше ждём 'end'.
+  // A QUIT refusal (the server broke the connection before the reply) is a close too: then we wait for 'end'.
   await client.quit().catch(() => undefined);
   await ended;
 };

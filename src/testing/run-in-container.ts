@@ -5,21 +5,21 @@ import { resolve } from 'node:path';
 import { collectText } from './collect-text';
 
 /**
- * Выполнить программу Node в одноразовом контейнере node:24-bookworm-slim
- * (glibc, Linux) с собранным `dist` пакета в /pkg/dist и вернуть последнюю
- * строку вывода, разобранную как JSON.
+ * Run a Node program in a throwaway node:24-bookworm-slim container
+ * (glibc, Linux) with the package's built `dist` in /pkg/dist and return the last
+ * line of output parsed as JSON.
  *
- * `dist` приезжает в контейнер архивом через stdin, а не томом: при
- * docker-in-docker (CI) путь тома искался бы на машине демона, где его нет.
- * `--rm`: контейнер удаляется при любом исходе; потолок — таймаут теста и
- * свой таймер (по нему процесс docker снимается).
+ * `dist` arrives in the container as an archive through stdin, not as a volume: with
+ * docker-in-docker (CI) the volume path would be looked up on the daemon's machine, where it does not exist.
+ * `--rm`: the container is removed on any outcome; the ceiling is the test timeout and
+ * our own timer (on it the docker process is removed).
  */
 export const runInContainer = async (
   script: string,
   dockerArgs: readonly string[] = [],
 ): Promise<unknown> => {
   const dist = resolve(__dirname, '..', '..', 'dist');
-  // Имя — чтобы по таймауту снять сам контейнер: убитый клиент docker его не останавливает.
+  // A name — so that the container itself can be removed on timeout: a killed docker client does not stop it.
   const name = `fault-kit-spec-${randomBytes(6).toString('hex')}`;
   const tar = spawn('tar', ['-C', dist, '-cf', '-', '.'], { stdio: ['ignore', 'pipe', 'inherit'] });
   const docker = spawn(
@@ -40,11 +40,11 @@ export const runInContainer = async (
     { stdio: ['pipe', 'pipe', 'inherit'] },
   );
   tar.stdout.pipe(docker.stdin);
-  // docker вышел, не дочитав архив (неверный аргумент, нет демона или образа):
-  // Node закрывает его stdin, pipe отцепляется, и tar, которому некуда писать,
-  // висел бы до таймера (проба в контейнере: tar не выходит); запись в уже
-  // закрытую трубу — EPIPE на stdin без обработчика. Чтение tar закрывается —
-  // tar получает SIGPIPE и выходит; коды покажет отказ ниже.
+  // docker exited without reading the archive to the end (a wrong argument, no daemon or image):
+  // Node closes its stdin, the pipe is detached, and tar, which has nowhere to write,
+  // would hang until the timer (a probe in a container: tar does not exit); a write into an already
+  // closed pipe is EPIPE on stdin without a handler. The tar read is closed —
+  // tar gets SIGPIPE and exits; the refusal below shows the codes.
   const stopTar = (): void => {
     tar.stdout.destroy();
   };
@@ -56,7 +56,7 @@ export const runInContainer = async (
       ['docker', docker],
     ] as const) {
       child.once('error', (error) =>
-        reject(new Error(`не запустился ${tool} (нужен ${tool} в PATH): ${error.message}`)),
+        reject(new Error(`${tool} did not start (${tool} is required in PATH): ${error.message}`)),
       );
     }
   });
@@ -77,7 +77,7 @@ export const runInContainer = async (
     ]);
     if (tarCode !== 0 || dockerCode !== 0) {
       throw new Error(
-        `контейнер не отработал: tar ${tarCode}, docker ${dockerCode}; вывод: ${stdoutText().slice(-500)}`,
+        `the container did not finish its work: tar ${tarCode}, docker ${dockerCode}; output: ${stdoutText().slice(-500)}`,
       );
     }
   } finally {
@@ -85,7 +85,7 @@ export const runInContainer = async (
   }
   const output = stdoutText().trim();
   if (output === '') {
-    throw new Error('контейнер ничего не напечатал: ожидалась последняя строка вывода в JSON');
+    throw new Error('the container printed nothing: the last output line was expected to be JSON');
   }
   const lines = output.split('\n');
   return JSON.parse(lines[lines.length - 1] as string);

@@ -11,7 +11,7 @@ import { RedisFaults } from './redis-faults';
 import { RedisPause } from './redis-pause';
 import { REDIS_PAUSE_MODE } from './redis-pause-mode.constant';
 
-describe('RedisFaults на настоящем Redis', () => {
+describe('RedisFaults on a real Redis', () => {
   const clients: Redis[] = [];
   const open = (name?: string): Redis => {
     const { host, port } = redisTarget();
@@ -29,11 +29,11 @@ describe('RedisFaults на настоящем Redis', () => {
 
   afterEach(async () => {
     await Promise.all(clients.splice(0).map((client) => closeRedis(client)));
-    // Тест освобождает всё, что открыл: таймер `disconnect()` оборванного клиента держал воркер jest после файла.
+    // The test releases everything it opened: the `disconnect()` timer of a broken client held the jest worker after the file.
     expect(resourcesLeft(baseline, await settledResources())).toEqual({});
   });
 
-  it('pause(write): запись стоит, пока чтение другого клиента проходит 20 раз; unpause — запись проходит', async () => {
+  it('pause(write): a write waits while a read of another client goes through 20 times; unpause — the write goes through', async () => {
     const admin = open();
     const writer = open();
     const reader = open();
@@ -43,14 +43,14 @@ describe('RedisFaults на настоящем Redis', () => {
     await expectPendingThrough(
       write,
       roundTrips(20, () => reader.get('fault-kit:paused')),
-      'SET под паузой',
+      'SET under a pause',
     );
     await pause.unpause();
     expect(await write).toBe('OK');
     expect(await reader.get('fault-kit:paused')).toBe('written');
   });
 
-  it('pause(all): стоят и чтения, пока эхо-свидетель ответил 50 раз; пауза истекает — команда выполняется', async () => {
+  it('pause(all): reads wait too while the echo witness answered 50 times; the pause expires — the command runs', async () => {
     const admin = open();
     const client = open();
     await client.set('fault-kit:all', 'value');
@@ -59,7 +59,7 @@ describe('RedisFaults на настоящем Redis', () => {
       const pause = await new RedisFaults(admin).pause(1500, REDIS_PAUSE_MODE.all);
       expect(pause.mode).toBe('ALL');
       const read = client.get('fault-kit:all');
-      await expectPendingThrough(read, roundTrips(50, echo.roundTrip), 'GET под паузой ALL');
+      await expectPendingThrough(read, roundTrips(50, echo.roundTrip), 'GET under an ALL pause');
       await pause.unpause();
       expect(await read).toBe('value');
     } finally {
@@ -67,14 +67,14 @@ describe('RedisFaults на настоящем Redis', () => {
     }
   });
 
-  it('pause: неположительная длительность и неизвестный режим — отказ без команды', async () => {
+  it('pause: a non-positive duration and an unknown mode are refused without a command', async () => {
     const faults = new RedisFaults(open());
     await expect(faults.pause(0, REDIS_PAUSE_MODE.write)).rejects.toThrow(RangeError);
-    await expect(faults.pause(100, undefined as never)).rejects.toThrow('неизвестный режим паузы: undefined');
-    await expect(faults.pause(100, 'READ' as never)).rejects.toThrow('неизвестный режим паузы');
+    await expect(faults.pause(100, undefined as never)).rejects.toThrow('unknown pause mode: undefined');
+    await expect(faults.pause(100, 'READ' as never)).rejects.toThrow('unknown pause mode');
   });
 
-  it('killClients: обрывает ровно подходящих; соседа и административное соединение — нет', async () => {
+  it('killClients: breaks exactly the matching ones; not the neighbour and not the administrative connection', async () => {
     const name = `victim-${process.pid}-${Date.now().toString(36)}`;
     const admin = open(name);
     const victim = open(name);
@@ -90,7 +90,7 @@ describe('RedisFaults на настоящем Redis', () => {
     expect(Number(await admin.call('CLIENT', 'ID'))).toBe(adminId);
   });
 
-  it('killClients по id и адресу; несовпавшее условие — никого', async () => {
+  it('killClients by id and address; a condition that did not match — nobody', async () => {
     const admin = open();
     const victim = open();
     const id = Number(await victim.call('CLIENT', 'ID'));
@@ -102,17 +102,19 @@ describe('RedisFaults на настоящем Redis', () => {
     expect(await faults.killClients({ id: [id] })).toEqual([id]);
   });
 
-  it('killClients: пустой фильтр — отказ, а не «оборвать всех»', async () => {
-    // Мимо типов (вызов из JavaScript): тип пустой фильтр не пропускает.
-    await expect(new RedisFaults(open()).killClients({} as never)).rejects.toThrow('фильтр клиентов пуст');
+  it('killClients: an empty filter is a refusal, not "break everyone"', async () => {
+    // Bypassing the types (a call from JavaScript): the type does not let an empty filter through.
+    await expect(new RedisFaults(open()).killClients({} as never)).rejects.toThrow(
+      'the client filter is empty',
+    );
   });
 
   it.each([
-    ['EVAL скрипта без флага no-writes', (client: Redis) => client.call('EVAL', 'return 1', '0')],
+    ['EVAL of a script without the no-writes flag', (client: Redis) => client.call('EVAL', 'return 1', '0')],
     ['PUBLISH', (client: Redis) => client.publish('fault-kit:channel', 'x')],
     ['PFCOUNT', (client: Redis) => client.pfcount('fault-kit:hll')],
   ])(
-    'pause(write) останавливает и %s, пока чтение другого клиента проходит 20 раз',
+    'pause(write) also stops %s while a read of another client goes through 20 times',
     async (_name, command) => {
       const admin = open();
       const client = open();
@@ -123,14 +125,14 @@ describe('RedisFaults на настоящем Redis', () => {
       await expectPendingThrough(
         stalled,
         roundTrips(20, () => reader.get('fault-kit:paused')),
-        'команда под паузой WRITE',
+        'a command under a WRITE pause',
       );
       await pause.unpause();
       await stalled;
     },
   );
 
-  it('pause(write): истёкший ключ невидим для чтения, но не удаляется до снятия паузы', async () => {
+  it('pause(write): an expired key is invisible to reads but is not deleted until the pause is lifted', async () => {
     const admin = open();
     const { host, port } = redisTarget();
     const own = new Redis(port, host, { db: 15 });
@@ -141,7 +143,7 @@ describe('RedisFaults на настоящем Redis', () => {
     await own.set(key, 'v', 'PX', 20);
     const pause = await new RedisFaults(admin).pause(60_000, REDIS_PAUSE_MODE.write);
     try {
-      // Пауза, а не замер: срок ключа (20 мс) заведомо истёк за 200 мс.
+      // A pause, not a measurement: the key TTL (20 ms) has certainly expired within 200 ms.
       await new Promise((resolve) => setTimeout(resolve, 200));
       expect({ value: await own.get(key), size: await own.dbsize() }).toEqual({ value: null, size: 1 });
     } finally {
@@ -151,7 +153,7 @@ describe('RedisFaults на настоящем Redis', () => {
     expect(await own.dbsize()).toBe(0);
   });
 
-  it('await using с паузой WRITE снимает её сразу при выходе из блока', async () => {
+  it('await using with a WRITE pause lifts it right away on leaving the block', async () => {
     const admin = open();
     const writer = open();
     await Promise.all([admin.ping(), writer.ping()]);
@@ -162,7 +164,7 @@ describe('RedisFaults на настоящем Redis', () => {
     expect(await writer.set('fault-kit:after-using', '1')).toBe('OK');
   });
 
-  it('killClients по addr — ровно клиент с этим адресом', async () => {
+  it('killClients by addr — exactly the client with this address', async () => {
     const admin = open();
     const victim = open();
     const bystander = open();
@@ -174,25 +176,25 @@ describe('RedisFaults на настоящем Redis', () => {
     expect(Number(await bystander.call('CLIENT', 'ID'))).toBe(bystanderId);
   });
 
-  it('разбор CLIENT LIST по пробелам корректен: сервер не принимает пробелы в имени и lib-name', async () => {
+  it('parsing CLIENT LIST by spaces is correct: the server does not accept spaces in a name and lib-name', async () => {
     const client = open();
     await expect(client.call('CLIENT', 'SETNAME', 'a b')).rejects.toThrow(/spaces/i);
     await expect(client.call('CLIENT', 'SETINFO', 'LIB-NAME', 'a b')).rejects.toThrow(/spaces|newlines/i);
   });
 
-  it('killClients по ip — все соединения с адреса, порт не важен', async () => {
+  it('killClients by ip — all connections from the address, the port does not matter', async () => {
     const admin = open();
     const first = open('by-ip');
     const second = open('by-ip');
     const ids = [Number(await first.call('CLIENT', 'ID')), Number(await second.call('CLIENT', 'ID'))];
     const info = String(await first.call('CLIENT', 'INFO'));
     const ip = (/addr=(\S+):\d+/.exec(info)?.[1] ?? '') as string;
-    // Административное соединение с того же адреса не обрывается (SKIPME); остальные с адреса — да.
+    // The administrative connection from the same address is not broken (SKIPME); the others from the address are.
     const killed = await new RedisFaults(admin).killClients({ ip, name: 'by-ip' });
     expect(killed).toEqual([...ids].sort((a, b) => a - b));
   });
 
-  it('killClients по libName — по полю lib-name из CLIENT LIST', async () => {
+  it('killClients by libName — by the lib-name field of CLIENT LIST', async () => {
     const admin = open();
     const victim = open();
     const id = Number(await victim.call('CLIENT', 'ID'));
@@ -201,8 +203,8 @@ describe('RedisFaults на настоящем Redis', () => {
   });
 });
 
-describe('RedisFaults на подделке административного соединения', () => {
-  it('libName на сервере без lib-name (Redis < 7.2) — отказ, а не «никого не нашлось»', async () => {
+describe('RedisFaults on a fake administrative connection', () => {
+  it('libName on a server without lib-name (Redis < 7.2) — a refusal, not "nobody found"', async () => {
     const calls: string[][] = [];
     const admin = {
       call: async (...args: Array<string | number>): Promise<unknown> => {
@@ -211,29 +213,29 @@ describe('RedisFaults на подделке административного �
       },
     };
     await expect(new RedisFaults(admin).killClients({ libName: 'ioredis' })).rejects.toThrow(
-      'сервер не сообщает lib-name клиентов',
+      "the server does not report the clients' lib-name",
     );
     expect(await new RedisFaults(admin).killClients({ name: 'nobody' })).toEqual([]);
     expect(calls.every((call) => call[1] === 'LIST')).toBe(true);
   });
 
-  it('id в фильтре: пустой список, NaN, дробь, ноль — отказ без команд', async () => {
+  it('id in the filter: an empty list, NaN, a fraction, zero — a refusal without commands', async () => {
     const calls: unknown[] = [];
     const admin = { call: async (...args: Array<string | number>): Promise<unknown> => calls.push(args) };
     for (const id of [[], Number.NaN, 1.5, 0, [3, -1]] as never[]) {
       await expect(new RedisFaults(admin).killClients({ id })).rejects.toThrow(
-        'id клиентов — непустой список',
+        'client ids must be a non-empty list',
       );
     }
     expect(calls).toEqual([]);
   });
 
-  it('строка CLIENT LIST без числового id — отказ, а не CLIENT KILL ID NaN', async () => {
+  it('a CLIENT LIST line without a numeric id — a refusal, not CLIENT KILL ID NaN', async () => {
     const admin = { call: async (): Promise<unknown> => 'id=x name=w\n' };
-    await expect(new RedisFaults(admin).killClients({ name: 'w' })).rejects.toThrow('без числового id');
+    await expect(new RedisFaults(admin).killClients({ name: 'w' })).rejects.toThrow('without a numeric id');
   });
 
-  it('ip без порта: IPv4 и IPv6 в формате сервера (скобки: addr=[::1]:59086 — так печатают Redis 7.4 и 8)', async () => {
+  it('ip without a port: IPv4 and IPv6 in the server format (brackets: addr=[::1]:59086 — that is how Redis 7.4 and 8 print it)', async () => {
     const admin = {
       call: async (...args: Array<string | number>): Promise<unknown> => {
         if (args[1] === 'LIST') {
@@ -263,25 +265,30 @@ describe('RedisFaults на подделке административного �
     ['addr', { addr: '' }],
     ['ip', { ip: '' }],
     ['libName', { libName: '' }],
-  ])('пустая строка в %s — отказ без команд: name "" оборвал бы всех безымянных', async (field, filter) => {
-    const calls: unknown[] = [];
-    const admin = {
-      call: async (...args: Array<string | number>): Promise<unknown> => {
-        calls.push(args);
-        return 'id=3 addr=127.0.0.1:5000 name= lib-name=\nid=4 addr=127.0.0.1:5001 name= lib-name=\n';
-      },
-    };
-    await expect(new RedisFaults(admin).killClients(filter)).rejects.toThrow(`${field} — непустая строка`);
-    expect(calls).toEqual([]);
-  });
+  ])(
+    'an empty string in %s — a refusal without commands: name "" would break all unnamed ones',
+    async (field, filter) => {
+      const calls: unknown[] = [];
+      const admin = {
+        call: async (...args: Array<string | number>): Promise<unknown> => {
+          calls.push(args);
+          return 'id=3 addr=127.0.0.1:5000 name= lib-name=\nid=4 addr=127.0.0.1:5001 name= lib-name=\n';
+        },
+      };
+      await expect(new RedisFaults(admin).killClients(filter)).rejects.toThrow(
+        `${field} must be a non-empty string`,
+      );
+      expect(calls).toEqual([]);
+    },
+  );
 
-  it('RedisPause: конструктор проверяет режим и длительность', () => {
+  it('RedisPause: the constructor checks the mode and the duration', () => {
     const admin = { call: async (): Promise<unknown> => 'OK' };
-    expect(() => new RedisPause(admin, 'READ' as never, 100)).toThrow('неизвестный режим паузы');
+    expect(() => new RedisPause(admin, 'READ' as never, 100)).toThrow('unknown pause mode');
     expect(() => new RedisPause(admin, REDIS_PAUSE_MODE.write, 0)).toThrow(RangeError);
   });
 
-  it('id оборванных — по возрастанию; не оборванный сервером (0) — не в списке', async () => {
+  it('ids of the broken ones in ascending order; one not broken by the server (0) is not in the list', async () => {
     const admin = {
       call: async (...args: Array<string | number>): Promise<unknown> => {
         if (args[1] === 'LIST') {

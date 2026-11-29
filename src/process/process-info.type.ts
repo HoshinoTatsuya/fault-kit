@@ -1,8 +1,8 @@
 /**
- * Процесс из таблицы процессов. `startedAt` — метка момента старта (формат
- * зависит от платформы): вместе с `pid` она отличает процесс от другого,
- * получившего тот же pid позже. `state` начинается с `Z` у зомби — завершён,
- * не подобран родителем.
+ * A process from the process table. `startedAt` is a mark of the start moment (the format
+ * depends on the platform): together with `pid` it tells the process from another one
+ * that got the same pid later. `state` starts with `Z` for a zombie — finished,
+ * not reaped by the parent.
  */
 export interface ProcessInfo {
   readonly pid: number;

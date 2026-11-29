@@ -8,16 +8,16 @@ import { resourcesLeft } from './resources-left';
 import { settledResources } from './settled-resources';
 
 /**
- * Таймер, заведённый кодом раннера jest (кадр стека в node_modules/@jest или
- * jest-*), — не ресурс спеки: проверка «освободил всё» его не считает. Код
- * раннера здесь подставлен — функция с именем файла репортера jest; таймер
- * спеки с тем же телом — считается.
+ * A timer set up by the jest runner code (a stack frame in node_modules/@jest or
+ * jest-*) is not a spec resource: the check "released everything" does not count it. The runner
+ * code is substituted here — a function with the file name of the jest reporter; a spec
+ * timer with the same body counts.
  */
 const startTimerFrom = (filename: string): (() => NodeJS.Timeout) =>
   runInThisContext('(function start() { return setTimeout(function tick() {}, 60000); })', { filename });
 
-describe('activeResources: таймеры раннера тестов не считаются', () => {
-  it('таймер из кода jest не виден, таймер спеки — виден; снятый с учёта (unref) — не виден нигде', () => {
+describe('activeResources: test runner timers are not counted', () => {
+  it('a timer from jest code is not visible, a spec timer is visible; one removed from accounting (unref) is visible nowhere', () => {
     const before = activeResources().Timeout ?? 0;
     const runner = startTimerFrom(
       '/repo/node_modules/.pnpm/@jest+reporters@30.2.0/node_modules/@jest/reporters/build/index.js',
@@ -38,8 +38,8 @@ describe('activeResources: таймеры раннера тестов не сч�
   });
 });
 
-describe('activeResources: снятый таймер раннера не вычитается из таймеров спеки', () => {
-  it('clearTimeout таймера раннера: до события destroy хук ещё видит его, но вычитать его нельзя', () => {
+describe('activeResources: a cleared runner timer is not subtracted from the spec timers', () => {
+  it('clearTimeout of a runner timer: until the destroy event the hook still sees it, but it must not be subtracted', () => {
     const before = activeResources().Timeout ?? 0;
     const circus = startTimerFrom('/repo/node_modules/jest-circus/build/index.js')();
     const own = startTimerFrom('/repo/src/postgres/held-transaction.js')();
@@ -56,10 +56,10 @@ describe('activeResources: снятый таймер раннера не выч�
   });
 });
 
-describe('activeResources: таймер, заведённый до подключения модуля, не считается', () => {
-  // Воркер jest между файлами и прошлый файл того же воркера заводят таймеры раньше, чем спека
-  // подключила модуль; такой таймер, сработавший посреди проверки, краснил её на исправном коде.
-  it('чужой ранний таймер ушёл — счёт тот же; таймер, заведённый после подключения, — виден', () => {
+describe('activeResources: a timer set up before the module was loaded is not counted', () => {
+  // A jest worker between files and the previous file of the same worker set up timers before the spec
+  // loaded the module; such a timer firing in the middle of a check turned it red on correct code.
+  it('a foreign early timer went away — the count is the same; a timer set up after loading is visible', () => {
     const early = setTimeout(() => undefined, 60000);
     try {
       let fresh: typeof import('./active-resources') | undefined;
@@ -83,8 +83,8 @@ describe('activeResources: таймер, заведённый до подклю�
   });
 });
 
-describe('activeResources: незавершённые запросы dns.Resolver видны', () => {
-  it('запрос к молчащему серверу — QUERYWRAP, пока его не отменили; отвеченный и отменённый — не видны', async () => {
+describe('activeResources: unfinished dns.Resolver queries are visible', () => {
+  it('a query to a silent server is a QUERYWRAP until it is cancelled; answered and cancelled ones are not visible', async () => {
     const silent = createSocket('udp4');
     await new Promise<void>((resolve) => silent.bind(0, '127.0.0.1', resolve));
     const server = await FakeDnsServer.start({ records: { 'a.test': ['10.0.0.1'] } });
@@ -111,8 +111,8 @@ describe('activeResources: незавершённые запросы dns.Resolve
   });
 });
 
-describe('resourcesLeft: что осталось сверх базы', () => {
-  it('выросшее — на сколько выросло, новое — целиком; убывшее и неизменное — не в счёт', () => {
+describe('resourcesLeft: what stayed beyond the base', () => {
+  it('what grew — by how much it grew, what is new — entirely; what decreased and what is unchanged do not count', () => {
     expect(
       resourcesLeft(
         { Timeout: 1, PipeWrap: 8, ProcessWrap: 2, TCPSocketWrap: 1 },

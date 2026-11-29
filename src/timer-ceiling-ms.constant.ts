@@ -1,5 +1,5 @@
 /**
- * Наибольшая задержка таймера Node: 2³¹−1 мс (≈24,8 суток). Больше —
- * `setTimeout` молча ставит 1 мс, и «очень долго» превращается в «сразу».
+ * The largest Node timer delay: 2³¹−1 ms (≈24.8 days). Above it
+ * `setTimeout` silently sets 1 ms, and "very long" turns into "right away".
  */
 export const TIMER_CEILING_MS = 2_147_483_647;

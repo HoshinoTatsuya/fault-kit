@@ -2,13 +2,13 @@ import { expectSameMembers } from './expect-same-members';
 import { FaultAssertionError } from './fault-assertion.error';
 import { membersDiff } from './members-diff';
 
-describe('membersDiff и expectSameMembers', () => {
-  it('порядок не важен', () => {
+describe('membersDiff and expectSameMembers', () => {
+  it('the order does not matter', () => {
     expect(membersDiff([3, 1, 2], [1, 2, 3])).toEqual({ missing: [], unexpected: [] });
     expect(() => expectSameMembers(['b', 'a'], ['a', 'b'])).not.toThrow();
   });
 
-  it('кратность важна: двойная доставка — лишний элемент', () => {
+  it('multiplicity matters: a double delivery is an unexpected element', () => {
     expect(membersDiff(['job-1', 'job-1', 'job-2'], ['job-1', 'job-2'])).toEqual({
       missing: [],
       unexpected: ['job-1'],
@@ -16,7 +16,7 @@ describe('membersDiff и expectSameMembers', () => {
     expect(membersDiff(['job-1'], ['job-1', 'job-1'])).toEqual({ missing: ['job-1'], unexpected: [] });
   });
 
-  it('объекты сравниваются по содержимому, ключ задаётся', () => {
+  it('objects are compared by content, a key can be set', () => {
     expect(membersDiff([{ id: 2 }, { id: 1 }], [{ id: 1 }, { id: 2 }])).toEqual({
       missing: [],
       unexpected: [],
@@ -31,7 +31,7 @@ describe('membersDiff и expectSameMembers', () => {
     });
   });
 
-  it('с ключом кратность тоже важна: двойная доставка по ключу — лишний, недоставка — недостающий', () => {
+  it('with a key multiplicity matters too: a double delivery by key is unexpected, a non-delivery is missing', () => {
     const byId = (item: { id: string }): string => item.id;
     expect(membersDiff([{ id: 'a' }, { id: 'a' }], [{ id: 'a' }], byId)).toEqual({
       missing: [],
@@ -49,16 +49,16 @@ describe('membersDiff и expectSameMembers', () => {
     expect(() => expectSameMembers(['a', 'b'], ['b', 'a'], (item) => item)).not.toThrow();
   });
 
-  it('несовпадение — FaultAssertionError с обеими сторонами расхождения', () => {
+  it('a mismatch — FaultAssertionError with both sides of the difference', () => {
     expect(() => expectSameMembers([1, 4], [1, 2])).toThrow(FaultAssertionError);
-    expect(() => expectSameMembers([1, 4], [1, 2])).toThrow('не хватает [ 2 ], лишние [ 4 ]');
+    expect(() => expectSameMembers([1, 4], [1, 2])).toThrow('missing [ 2 ], unexpected [ 4 ]');
   });
 
-  it('пустой против непустого — расхождение, а не «совпало»', () => {
-    expect(() => expectSameMembers([], ['a'])).toThrow("не хватает [ 'a' ]");
+  it('empty against non-empty is a difference, not "matched"', () => {
+    expect(() => expectSameMembers([], ['a'])).toThrow("missing [ 'a' ]");
   });
 
-  it('по умолчанию — глубокое равенство: разные Error и Map различаются, NaN не равен null', () => {
+  it('by default — deep equality: different Error and Map differ, NaN does not equal null', () => {
     expect(() => expectSameMembers([new Error('a')], [new Error('b')])).toThrow(FaultAssertionError);
     expect(() => expectSameMembers([new Map([[1, 2]])], [new Map([[3, 4]])])).toThrow(FaultAssertionError);
     expect(() => expectSameMembers([Number.NaN], [null])).toThrow(FaultAssertionError);
@@ -66,18 +66,18 @@ describe('membersDiff и expectSameMembers', () => {
     expect(() => expectSameMembers([Number.NaN], [Number.NaN])).not.toThrow();
   });
 
-  it('порядок ключей объекта не важен; BigInt допустим и в тексте отказа', () => {
+  it('the order of object keys does not matter; BigInt is allowed in the refusal text too', () => {
     expect(() => expectSameMembers([{ a: 1, b: 2 }], [{ b: 2, a: 1 }])).not.toThrow();
     expect(() => expectSameMembers([1n], [1n])).not.toThrow();
-    expect(() => expectSameMembers([1n], [2n])).toThrow('не хватает [ 2n ], лишние [ 1n ]');
+    expect(() => expectSameMembers([1n], [2n])).toThrow('missing [ 2n ], unexpected [ 1n ]');
   });
 
-  it('только недостающие (лишних нет) — тоже расхождение; только лишние — тоже', () => {
-    expect(() => expectSameMembers(['a'], ['a', 'b'])).toThrow("не хватает [ 'b' ], лишние []");
-    expect(() => expectSameMembers(['a', 'b'], ['a'])).toThrow("не хватает [], лишние [ 'b' ]");
+  it('only missing ones (no unexpected ones) is a difference too; only unexpected ones — too', () => {
+    expect(() => expectSameMembers(['a'], ['a', 'b'])).toThrow("missing [ 'b' ], unexpected []");
+    expect(() => expectSameMembers(['a', 'b'], ['a'])).toThrow("missing [], unexpected [ 'b' ]");
   });
 
-  it('совпадение без ключа снимает ровно один равный элемент: кратность важна', () => {
+  it('a match without a key removes exactly one equal element: multiplicity matters', () => {
     expect(membersDiff([{ id: 1 }, { id: 1 }], [{ id: 1 }])).toEqual({
       missing: [],
       unexpected: [{ id: 1 }],
@@ -89,12 +89,12 @@ describe('membersDiff и expectSameMembers', () => {
   });
 
   /**
-   * Корзина ключа пополняется на месте: копия корзины на каждый элемент
-   * (`[...корзина, элемент]`) давала квадрат по числу элементов с одним
-   * ключом. Число копий считается по обходам массивов (spread обходит
-   * итератором), а не по часам: 1000 элементов — прежде 1000 обходов.
+   * The key bucket is appended in place: a copy of the bucket per element
+   * (`[...bucket, element]`) gave a square in the number of elements with one
+   * key. The number of copies is counted by array iterations (spread iterates
+   * with an iterator), not by clocks: 1000 elements — previously 1000 iterations.
    */
-  it('с ключом: элементы с одним ключом не копируют корзину на каждый элемент', () => {
+  it('with a key: elements with one key do not copy the bucket per element', () => {
     const many = Array.from({ length: 1000 }, (_, index) => ({ id: 'same', index }));
     const expected = [...many, { id: 'other', index: -1 }];
     const iterate = Array.prototype[Symbol.iterator];
@@ -113,7 +113,7 @@ describe('membersDiff и expectSameMembers', () => {
     expect(walks).toBeLessThan(20);
   });
 
-  it('FaultAssertionError — своё имя в отчёте раннера', () => {
+  it('FaultAssertionError — its own name in the runner report', () => {
     expect(new FaultAssertionError('x').name).toBe('FaultAssertionError');
     expect(String(new FaultAssertionError('x'))).toBe('FaultAssertionError: x');
   });

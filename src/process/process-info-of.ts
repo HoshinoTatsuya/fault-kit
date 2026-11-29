@@ -1,6 +1,6 @@
 import { listProcesses } from './list-processes';
 import type { ProcessInfo } from './process-info.type';
 
-/** Процесс по pid или `undefined`, если такого нет. Зомби возвращается (см. `ProcessInfo.state`). */
+/** A process by pid or `undefined` if there is none. A zombie is returned (see `ProcessInfo.state`). */
 export const processInfoOf = async (pid: number): Promise<ProcessInfo | undefined> =>
   (await listProcesses()).find((info) => info.pid === pid);

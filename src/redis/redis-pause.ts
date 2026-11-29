@@ -3,11 +3,11 @@ import type { RedisCommander } from './redis-commander.type';
 import type { RedisPauseMode } from './redis-pause-mode.type';
 
 /**
- * Поставленная пауза сервера. `unpause()` — `CLIENT UNPAUSE`: в режиме
- * `write` снимает паузу сразу, в режиме `all` команда сама стоит до конца
- * паузы (так устроен Redis) и разрешается, когда пауза истекла: ожидание
- * ограничено длительностью паузы на сервере, а не своим таймером. Повторный
- * вызов — тот же результат. Конструктор проверяет режим и длительность.
+ * A pause set on the server. `unpause()` is `CLIENT UNPAUSE`: in the `write`
+ * mode it lifts the pause right away, in the `all` mode the command itself waits until the end of the
+ * pause (that is how Redis works) and resolves when the pause has expired: the wait is
+ * bounded by the pause duration on the server, not by our own timer. A repeated
+ * call gives the same result. The constructor checks the mode and the duration.
  */
 export class RedisPause implements AsyncDisposable {
   private _unpaused: Promise<void> | undefined;

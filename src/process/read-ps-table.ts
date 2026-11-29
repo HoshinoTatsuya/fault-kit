@@ -4,8 +4,8 @@ import { promisify } from 'node:util';
 import type { ProcessInfo } from './process-info.type';
 
 /**
- * Таблица процессов macOS/BSD через `ps`. Локаль — C: иначе `lstart` (момент
- * старта, пять слов) печатается на языке пользователя и разбор ломается.
+ * The macOS/BSD process table through `ps`. The locale is C: otherwise `lstart` (the start
+ * moment, five words) is printed in the user's language and the parsing breaks.
  */
 export const readPsTable = async (): Promise<readonly ProcessInfo[]> => {
   const { stdout } = await promisify(execFile)(

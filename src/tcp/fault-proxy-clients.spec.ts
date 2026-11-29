@@ -8,13 +8,13 @@ import { roundTrips } from '../testing/round-trips';
 import { FaultProxy } from './fault-proxy';
 
 /**
- * Доказательство заморозки на настоящих клиентах: ioredis и pg за замёрзшим
- * прокси не получают ни ответа, ни ошибки (ни события `error`, ни `close`),
- * пока тот же сервер напрямую отвечает двадцать раз. После оттаивания
- * команда завершается своим настоящим результатом.
+ * Proof of the freeze on real clients: ioredis and pg behind a frozen
+ * proxy get neither an answer nor an error (neither an `error` event nor `close`)
+ * while the same server answers directly twenty times. After the thaw
+ * the command finishes with its real result.
  */
-describe('FaultProxy: настоящие клиенты за замёрзшим прокси', () => {
-  it('ioredis: GET без ответа и без ошибки; thaw — значение', async () => {
+describe('FaultProxy: real clients behind a frozen proxy', () => {
+  it('ioredis: GET without an answer and without an error; thaw — the value', async () => {
     const target = redisTarget();
     await using proxy = await FaultProxy.start(target);
     const direct = new Redis(target.port, target.host);
@@ -31,7 +31,7 @@ describe('FaultProxy: настоящие клиенты за замёрзшим 
       await expectPendingThrough(
         pending,
         roundTrips(20, () => direct.ping()),
-        'GET за замёрзшим прокси',
+        'GET behind a frozen proxy',
       );
       expect(events).toEqual([]);
       proxy.thaw();
@@ -43,7 +43,7 @@ describe('FaultProxy: настоящие клиенты за замёрзшим 
     }
   });
 
-  it('ioredis: drop — клиент видит обрыв и переподключается', async () => {
+  it('ioredis: drop — the client sees the break and reconnects', async () => {
     const target = redisTarget();
     await using proxy = await FaultProxy.start(target);
     const behind = new Redis(proxy.port, proxy.host);
@@ -59,7 +59,7 @@ describe('FaultProxy: настоящие клиенты за замёрзшим 
     }
   });
 
-  it('pg: SELECT без ответа и без ошибки; thaw — результат', async () => {
+  it('pg: SELECT without an answer and without an error; thaw — the result', async () => {
     const target = pgTarget();
     await using proxy = await FaultProxy.start(target);
     const direct = new Client({ connectionString: target.url });
@@ -78,7 +78,7 @@ describe('FaultProxy: настоящие клиенты за замёрзшим 
       await expectPendingThrough(
         pending,
         roundTrips(20, () => direct.query('SELECT 1')),
-        'SELECT за замёрзшим прокси',
+        'SELECT behind a frozen proxy',
       );
       expect(events).toEqual([]);
       proxy.thaw();
@@ -89,7 +89,7 @@ describe('FaultProxy: настоящие клиенты за замёрзшим 
     }
   });
 
-  it('pg: drop посреди запроса — запрос отклонён, а не завис', async () => {
+  it('pg: drop in the middle of a query — the query is rejected instead of hanging', async () => {
     const target = pgTarget();
     await using proxy = await FaultProxy.start(target);
     const url = new URL(target.url);

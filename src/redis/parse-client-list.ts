@@ -1,4 +1,4 @@
-/** Ответ `CLIENT LIST` — строки `ключ=значение` через пробел — в записи. */
+/** The `CLIENT LIST` answer — lines of `key=value` pairs separated by spaces — into records. */
 export const parseClientList = (reply: string): ReadonlyArray<Readonly<Record<string, string>>> =>
   reply
     .split('\n')

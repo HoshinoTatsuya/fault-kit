@@ -1,8 +1,8 @@
 /**
- * Граница окна без стенных часов: явное событие (обещание, которое разрешится,
- * когда граница наступила) или число оборотов цикла событий (макрозадач
- * `setImmediate`). Обороты годятся только для работы БЕЗ ввода-вывода: сколько
- * оборотов займёт ответ сети, зависит от скорости машины. Для сети граница —
- * событие-свидетель: «за это время сервер ответил напрямую двадцать раз».
+ * A window boundary without wall clocks: an explicit event (a promise that resolves
+ * when the boundary has come) or a number of event loop turns (`setImmediate`
+ * macrotasks). Turns are suitable only for work WITHOUT I/O: how many
+ * turns a network answer takes depends on the machine's speed. For the network the boundary is
+ * a witness event: "in this time the server answered directly twenty times".
  */
 export type Deadline = PromiseLike<unknown> | { readonly turns: number };

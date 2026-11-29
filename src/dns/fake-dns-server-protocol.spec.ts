@@ -7,7 +7,7 @@ import { roundTrips } from '../testing/round-trips';
 import { dockerDnsArgs } from './docker-dns-args';
 import { FakeDnsServer } from './fake-dns-server';
 
-/** Запрос: id, флаги (opcode в битах 11–14), число вопросов, класс; `udpSize` — запись OPT (EDNS0). */
+/** A query: id, flags (opcode in bits 11–14), the number of questions, the class; `udpSize` — an OPT record (EDNS0). */
 const query = (
   name: string,
   options: { id?: number; opcode?: number; questions?: number; qclass?: number; udpSize?: number } = {},
@@ -69,7 +69,7 @@ const header = (reply: Buffer) => ({
 const addresses = (count: number): string[] =>
   Array.from({ length: count }, (_, index) => `10.0.${Math.floor(index / 250)}.${(index % 250) + 1}`);
 
-describe('FakeDnsServer: протокол', () => {
+describe('FakeDnsServer: protocol', () => {
   let server: FakeDnsServer;
   let witness: FakeDnsServer;
 
@@ -97,7 +97,7 @@ describe('FakeDnsServer: протокол', () => {
     return roundTrips(count, () => direct.resolve4('witness.test'));
   };
 
-  it('NXDOMAIN и NODATA несут SOA в полномочиях (minimum = TTL); положительный ответ — без SOA', async () => {
+  it('NXDOMAIN and NODATA carry an SOA in the authority section (minimum = TTL); a positive answer — without an SOA', async () => {
     const nx = await udpAsk(server.port, query('missing.test'));
     const nodata = await udpAsk(
       server.port,
@@ -121,7 +121,7 @@ describe('FakeDnsServer: протокол', () => {
     });
   });
 
-  it('UDP без EDNS: ответ больше 512 байт — бит TC без записей; по TCP — полностью; меньше 512 — без усечения', async () => {
+  it('UDP without EDNS: an answer larger than 512 bytes — the TC bit without records; over TCP — in full; less than 512 — without truncation', async () => {
     expect(header(await udpAsk(server.port, query('forty.test')))).toEqual({
       rcode: 0,
       tc: true,
@@ -142,7 +142,7 @@ describe('FakeDnsServer: протокол', () => {
     });
   });
 
-  it('UDP с EDNS0: размер из OPT — 4096 вмещает 120 адресов; c-ares на усечении повторяет по TCP', async () => {
+  it('UDP with EDNS0: the size from OPT — 4096 fits 120 addresses; c-ares retries over TCP on truncation', async () => {
     expect(header(await udpAsk(server.port, query('many.test', { udpSize: 4096 })))).toMatchObject({
       tc: false,
       answers: 120,
@@ -164,22 +164,22 @@ describe('FakeDnsServer: протокол', () => {
   });
 
   it.each([
-    ['код операции не QUERY', { opcode: 4 }, 4],
-    ['два вопроса', { questions: 2 }, 1],
-    ['класс не IN (CH)', { qclass: 3 }, 5],
-    ['обычный запрос (двойник)', {}, 0],
-  ] as const)('%s — код ответа %i', async (_name, options, rcode) => {
+    ['the operation code is not QUERY', { opcode: 4 }, 4],
+    ['two questions', { questions: 2 }, 1],
+    ['the class is not IN (CH)', { qclass: 3 }, 5],
+    ['an ordinary query (a double)', {}, 0],
+  ] as const)('%s — response code %i', async (_name, options, rcode) => {
     expect(header(await udpAsk(server.port, query('api.test', options))).rcode).toBe(rcode);
   });
 
-  it('silence("udp"): UDP молчит, TCP отвечает; respond снимает', async () => {
+  it('silence("udp"): UDP is silent, TCP answers; respond lifts it', async () => {
     server.silence('udp');
     const socket = createSocket('udp4');
     await new Promise<void>((resolve) => socket.bind(0, '127.0.0.1', resolve));
     try {
       const reply = new Promise<Buffer>((resolve) => socket.once('message', resolve));
       socket.send(query('api.test'), server.port, '127.0.0.1');
-      await expectPendingThrough(reply, witnessAnswers(10), 'UDP под silence("udp")');
+      await expectPendingThrough(reply, witnessAnswers(10), 'UDP under silence("udp")');
       expect(header(await tcpAsk(server.port, query('api.test'))).answers).toBe(1);
       server.respond();
       expect(header(await udpAsk(server.port, query('api.test'))).answers).toBe(1);
@@ -188,12 +188,14 @@ describe('FakeDnsServer: протокол', () => {
     }
   });
 
-  it('waitForQueries: число — целое не меньше 1', async () => {
-    await expect(server.waitForQueries(0)).rejects.toThrow('число запросов — целое не меньше 1');
+  it('waitForQueries: the number is an integer no less than 1', async () => {
+    await expect(server.waitForQueries(0)).rejects.toThrow(
+      'the number of queries must be an integer no less than 1',
+    );
     await expect(server.waitForQueries(Number.NaN)).rejects.toThrow(RangeError);
   });
 
-  it('ошибка сокета сервера после старта не роняет процесс спеки и видна в errors()', async () => {
+  it('a server socket error after the start does not crash the spec process and is visible in errors()', async () => {
     const udp = (server as unknown as { _udp: NodeJS.EventEmitter })._udp;
     udp.emit('error', new Error('ENOBUFS'));
     expect(server.errors().map((error) => error.message)).toEqual(['ENOBUFS']);
@@ -201,8 +203,8 @@ describe('FakeDnsServer: протокол', () => {
   });
 });
 
-describe('dockerDnsArgs: ndots и домены поиска', () => {
-  it('ndots и search попадают в аргументы; неверные — отказ', () => {
+describe('dockerDnsArgs: ndots and search domains', () => {
+  it('ndots and search get into the arguments; invalid ones are refused', () => {
     expect(dockerDnsArgs({ ndots: 0, search: ['svc.test', 'test'] })).toEqual([
       '--dns',
       '127.0.0.1',
@@ -214,6 +216,6 @@ describe('dockerDnsArgs: ndots и домены поиска', () => {
       'test',
     ]);
     expect(() => dockerDnsArgs({ ndots: 16 })).toThrow(RangeError);
-    expect(() => dockerDnsArgs({ search: ['bad domain'] })).toThrow('домен поиска');
+    expect(() => dockerDnsArgs({ search: ['bad domain'] })).toThrow('a search domain');
   });
 });

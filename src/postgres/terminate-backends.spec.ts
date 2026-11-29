@@ -5,7 +5,7 @@ import { BackendTerminationError } from './backend-termination.error';
 import { holdSnapshot } from './hold-snapshot';
 import { terminateBackends } from './terminate-backends';
 
-describe('terminateBackends на настоящем Postgres', () => {
+describe('terminateBackends on a real Postgres', () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;
   let admin: Client;
 
@@ -29,8 +29,8 @@ describe('terminateBackends на настоящем Postgres', () => {
     return { client, pid: rows[0]?.pid ?? -1, errors };
   };
 
-  it('снимает ровно подходящих; соседа и своё соединение не трогает; снятые уже мертвы', async () => {
-    // Имя уникально на прогон: соседние файлы спек ходят в тот же сервер.
+  it('terminates exactly the matching ones; does not touch the neighbour and its own connection; the terminated are already dead', async () => {
+    // The name is unique per run: neighbouring spec files go to the same server.
     const name = `victim-${db.url.split('/').pop()}`;
     const victimA = await named(name);
     const victimB = await named(name);
@@ -52,13 +52,13 @@ describe('terminateBackends на настоящем Postgres', () => {
     }
   });
 
-  it('фильтр по своему pid — своё соединение не снимается', async () => {
+  it('a filter by its own pid — its own connection is not terminated', async () => {
     const { rows } = await admin.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
     expect(await terminateBackends(admin, { pid: rows[0]?.pid ?? -1 })).toEqual([]);
     expect((await admin.query('SELECT 1 AS n')).rows).toEqual([{ n: 1 }]);
   });
 
-  it('снятый держатель: whenLost — событие, процесс жив, release разрешается', async () => {
+  it('a terminated holder: whenLost — an event, the process is alive, release resolves', async () => {
     const holder = await holdSnapshot(db.url, { applicationName: 'held-victim' });
     const lost = holder.whenLost();
     expect(await terminateBackends(admin, { pid: [holder.pid], state: 'idle in transaction' })).toEqual([
@@ -68,13 +68,13 @@ describe('terminateBackends на настоящем Postgres', () => {
     await expect(holder.release()).resolves.toBeUndefined();
   });
 
-  it('пустой фильтр — отказ, а не «снять всех»', async () => {
-    // Мимо типов (вызов из JavaScript): тип пустой фильтр не пропускает.
-    await expect(terminateBackends(admin, {} as never)).rejects.toThrow('фильтр соединений пуст');
+  it('an empty filter is a refusal, not "terminate everyone"', async () => {
+    // Bypassing the types (a call from JavaScript): the type does not let an empty filter through.
+    await expect(terminateBackends(admin, {} as never)).rejects.toThrow('the connection filter is empty');
     await expect(terminateBackends(admin, { pid: 1 }, { waitMs: 0 })).rejects.toThrow(RangeError);
   });
 
-  it('без прав — отказ (не видно чужих / сервер запретил), а не пустой список', async () => {
+  it('without permissions — a refusal (others are not visible / the server forbade it), not an empty list', async () => {
     const role = `fk_${db.url.split('/').pop()}`;
     await admin.query(`CREATE ROLE ${role} LOGIN PASSWORD 'x'`);
     const victimName = `superuser-victim-${role}`;
@@ -89,7 +89,7 @@ describe('terminateBackends на настоящем Postgres', () => {
         code: '42501',
       });
       await expect(terminateBackends(weak, { pid: victim.pid, state: 'idle' })).rejects.toThrow(
-        'роль не видит состояние',
+        'the role does not see the state',
       );
       expect((await victim.client.query('SELECT 1 AS n')).rows).toEqual([{ n: 1 }]);
     } finally {
@@ -99,7 +99,7 @@ describe('terminateBackends на настоящем Postgres', () => {
     }
   });
 
-  it('по умолчанию — только текущая база: держатель соседней базы не снят; database / anyDatabase — снят', async () => {
+  it('by default — only the current database: a holder of a neighbouring database is not terminated; database / anyDatabase — terminated', async () => {
     const other = await freshDatabase();
     try {
       const name = `neighbour-${other.url.split('/').pop()}`;
@@ -119,13 +119,13 @@ describe('terminateBackends на настоящем Postgres', () => {
       await anywhere.release();
       await expect(
         terminateBackends(admin, { applicationName: name, database: 'x', anyDatabase: true } as never),
-      ).rejects.toThrow('database и anyDatabase вместе');
+      ).rejects.toThrow('database and anyDatabase together');
     } finally {
       await other.drop();
     }
   });
 
-  it('через пул: одно соединение на весь вызов — своё соединение пула не снято, вызов не падает 57P01', async () => {
+  it("through a pool: one connection for the whole call — the pool's own connection is not terminated, the call does not fail with 57P01", async () => {
     const name = `pool-${db.url.split('/').pop()}`;
     const pool = new Pool({ connectionString: db.url, application_name: name, max: 2 });
     pool.on('error', () => undefined);
@@ -150,7 +150,7 @@ describe('terminateBackends на настоящем Postgres', () => {
     }
   });
 
-  it('отказ сервера посреди списка — BackendTerminationError с уже снятыми (они мертвы), а не потерянный результат', async () => {
+  it('a server refusal in the middle of the list — BackendTerminationError with the already terminated ones (they are dead), not a lost result', async () => {
     const role = `fkw_${db.url.split('/').pop()}`;
     await admin.query(`CREATE ROLE ${role} LOGIN PASSWORD 'x'`);
     const url = new URL(db.url);
@@ -183,14 +183,16 @@ describe('terminateBackends на настоящем Postgres', () => {
     }
   });
 
-  it('pid в фильтре: пустой список, NaN, дробь — отказ до запроса', async () => {
+  it('pid in the filter: an empty list, NaN, a fraction — a refusal before the query', async () => {
     for (const pid of [[], Number.NaN, 1.5, [0]] as never[]) {
-      await expect(terminateBackends(admin, { pid })).rejects.toThrow('pid соединений — непустой список');
+      await expect(terminateBackends(admin, { pid })).rejects.toThrow(
+        'connection pids must be a non-empty list',
+      );
     }
   });
 
   it.each([['130012'], ['140019']])(
-    'сервер старше 15 (%s) — отказ с объяснением: поддерживаются Postgres 15–18',
+    'a server older than 15 (%s) — a refusal with an explanation: Postgres 15–18 are supported',
     async (version) => {
       const queries: string[] = [];
       const old = {
@@ -200,7 +202,7 @@ describe('terminateBackends на настоящем Postgres', () => {
         },
       };
       await expect(terminateBackends(old, { applicationName: 'x' })).rejects.toThrow(
-        'требует Postgres 15+ (поддерживаются 15–18)',
+        'requires Postgres 15+ (supported: 15–18)',
       );
       expect(queries).toHaveLength(1);
     },

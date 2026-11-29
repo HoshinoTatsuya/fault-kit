@@ -1,22 +1,22 @@
 /**
- * Входы пакета и необязательные peer-зависимости. `pg` и `ioredis` —
- * необязательные: проекту, которому нужен только прокси или утверждения,
- * ставить их не нужно. Поэтому ни корень, ни /tcp, /dns, /process, /redis
- * не грузят ни одного из них, а /postgres грузит `pg` (контроль подмены:
- * без него зелёные проверки ниже могли бы значить «подмена не сработала»).
+ * Package entry points and optional peer dependencies. `pg` and `ioredis` are
+ * optional: a project that needs only the proxy or the assertions does not need
+ * to install them. That is why neither the root nor /tcp, /dns, /process, /redis
+ * load either of them, while /postgres loads `pg` (the control of the substitution:
+ * without it the green checks below could mean "the substitution did not work").
  */
-describe('входы пакета', () => {
+describe('package entry points', () => {
   const forbid = (): void => {
     jest.doMock('pg', () => {
-      throw new Error('pg загружен');
+      throw new Error('pg loaded');
     });
     jest.doMock('ioredis', () => {
-      throw new Error('ioredis загружен');
+      throw new Error('ioredis loaded');
     });
   };
 
   it.each(['./index', './tcp/index', './dns/index', './process/index', './redis/index'])(
-    '%s грузится без pg и ioredis',
+    '%s loads without pg and ioredis',
     (entry) => {
       jest.isolateModules(() => {
         forbid();
@@ -26,10 +26,10 @@ describe('входы пакета', () => {
     },
   );
 
-  it('вход /postgres грузит pg', () => {
+  it('the /postgres entry point loads pg', () => {
     jest.isolateModules(() => {
       forbid();
-      expect(() => require('./postgres/index')).toThrow('pg загружен');
+      expect(() => require('./postgres/index')).toThrow('pg loaded');
     });
   });
 });

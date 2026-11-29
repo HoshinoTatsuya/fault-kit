@@ -2,10 +2,10 @@ import { runInContainer } from '../testing/run-in-container';
 import { dockerDnsArgs } from './docker-dns-args';
 
 /**
- * getaddrinfo (`dns.lookup`) читает только resolv.conf, порт там не задать —
- * поэтому проверка в контейнере: `dockerDnsArgs()` направляет резолвер на
- * 127.0.0.1, а программа в контейнере сама поднимает `FakeDnsServer` на :53.
- * Ни один пакет из контейнера не уходит.
+ * getaddrinfo (`dns.lookup`) reads only resolv.conf, a port cannot be set there —
+ * that is why the check is in a container: `dockerDnsArgs()` points the resolver at
+ * 127.0.0.1, and the program in the container starts `FakeDnsServer` on :53 itself.
+ * Not a single packet leaves the container.
  */
 const SCRIPT = `
 const dns = require('node:dns');
@@ -24,8 +24,8 @@ const lookup = (name) => new Promise((resolve) =>
 })().catch((error) => { console.log(JSON.stringify({ crashed: String(error) })); });
 `;
 
-describe('getaddrinfo в контейнере через FakeDnsServer', () => {
-  it('ответ — заданный адрес; молчание — запрос дошёл, ответа нет, EAI_AGAIN после потолка resolv.conf', async () => {
+describe('getaddrinfo in a container through FakeDnsServer', () => {
+  it('the answer is the given address; silence — the query arrived, there is no answer, EAI_AGAIN after the resolv.conf ceiling', async () => {
     const result = (await runInContainer(SCRIPT, dockerDnsArgs({ timeoutSeconds: 1, attempts: 1 }))) as {
       silentQueries: string[];
     };

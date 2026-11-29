@@ -5,11 +5,11 @@ import type { PgConnection } from './pg-connection.type';
 import type { TableRef } from './table-ref.type';
 
 /**
- * Открытая пишущая транзакция по таблице: блокировка ROW EXCLUSIVE (ту же
- * берёт любой INSERT/UPDATE/DELETE) и выданный номер транзакции. Строк не
- * пишет — схема таблицы держателю не нужна. На ней ждут и падают по
- * `lock_timeout` `CREATE INDEX CONCURRENTLY` (оставляя INVALID-индекс),
- * `ALTER TABLE`, `VACUUM FULL`; горизонт она тоже держит (номером транзакции).
+ * An open writing transaction on a table: the ROW EXCLUSIVE lock (the same one
+ * any INSERT/UPDATE/DELETE takes) and an assigned transaction id. It writes no
+ * rows — the holder does not need the table schema. `CREATE INDEX CONCURRENTLY` (leaving an INVALID index),
+ * `ALTER TABLE`, `VACUUM FULL` wait on it and fail by
+ * `lock_timeout`; it holds the horizon too (by the transaction id).
  */
 export const holdWriter = async (
   connection: PgConnection,

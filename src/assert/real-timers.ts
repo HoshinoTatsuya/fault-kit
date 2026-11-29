@@ -3,10 +3,10 @@ import { clearImmediate, setImmediate } from 'node:timers';
 import { realProcess } from '../real-process';
 
 /**
- * Таймеры, которые не подменяют фальшивые таймеры jest: `setImmediate` из
- * модуля `node:timers` (jest подменяет глобальный, а не модуль) и `nextTick`
- * настоящего процесса, взятые при загрузке модуля. Под `jest.useFakeTimers()`
- * обороты пакета идут по настоящему циклу событий, а не висят до
+ * Timers that jest fake timers do not substitute: `setImmediate` from
+ * the `node:timers` module (jest substitutes the global, not the module) and `nextTick`
+ * of the real process, taken when the module loads. Under `jest.useFakeTimers()`
+ * the package's turns go by the real event loop instead of hanging until
  * `jest.advanceTimersByTime`.
  */
 export const REAL_TIMERS = Object.freeze({

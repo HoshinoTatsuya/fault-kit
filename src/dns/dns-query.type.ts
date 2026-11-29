@@ -1,18 +1,18 @@
-/** Разобранный запрос: всё, что нужно для ответа на первый вопрос. */
+/** A parsed query: everything needed to answer the first question. */
 export interface DnsQuery {
   readonly id: number;
   readonly flags: number;
-  /** Код операции из заголовка: 0 — обычный запрос (QUERY). */
+  /** The operation code from the header: 0 — an ordinary query (QUERY). */
   readonly opcode: number;
-  /** Сколько вопросов объявлено в заголовке (отвечаем только на ровно один). */
+  /** How many questions the header declares (we answer only exactly one). */
   readonly questions: number;
-  /** Имя в нижнем регистре, без завершающей точки. */
+  /** The name in lower case, without the trailing dot. */
   readonly name: string;
   readonly type: number;
-  /** Класс вопроса: 1 — IN. */
+  /** The question class: 1 — IN. */
   readonly qclass: number;
-  /** Сколько байт клиент примет по UDP: из записи OPT (EDNS0), без неё — 512. */
+  /** How many bytes the client accepts over UDP: from the OPT record (EDNS0), without it — 512. */
   readonly udpSize: number;
-  /** Сырые байты секции вопроса — ответ повторяет её как есть. */
+  /** The raw bytes of the question section — the answer repeats it as is. */
   readonly question: Buffer;
 }

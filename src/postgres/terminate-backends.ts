@@ -7,36 +7,36 @@ import type { Queryable } from './queryable.type';
 import { withOneConnection } from './with-one-connection';
 
 /**
- * Оборвать клиентские соединения, подходящие под фильтр, — как рестарт
- * сервера, failover или убийца долгих транзакций. Область по умолчанию —
- * текущая база (см. `BackendFilter`). Соединение, через которое идёт вызов,
- * не трогается никогда: отбор и снятие идут по ОДНОМУ соединению (у пула —
- * взятому из него на весь вызов), и оно исключено из отбора. Прежде отбор и
- * снятие через пул шли разными соединениями, и вызов снимал сам себя (57P01).
+ * Break client connections matching a filter — like a server
+ * restart, a failover or a long transaction killer. The default scope is
+ * the current database (see `BackendFilter`). The connection the call goes through
+ * is never touched: selection and termination go over ONE connection (for a pool —
+ * one taken from it for the whole call), and it is excluded from the selection. Previously selection and
+ * termination through a pool went over different connections, and the call terminated itself (57P01).
  *
- * Возвращает pid снятых соединений по возрастанию. Каждое снято НА САМОМ
- * ДЕЛЕ: `pg_terminate_backend(pid, waitMs)` ждёт выхода процесса (Postgres
- * 14+), поэтому следующий шаг спеки уже не увидит его живым. Снятие — по
- * одному соединению за запрос: отказ сервера на одном (нет прав, 42501) или
- * не вышедшее за `waitMs` — `BackendTerminationError` со списком уже снятых,
- * а не потерянный результат. Пустой фильтр — отказ: «снять всех» должно быть
- * написано явно, условием.
+ * Returns the pids of terminated connections in ascending order. Each one is terminated FOR
+ * REAL: `pg_terminate_backend(pid, waitMs)` waits for the process to exit (Postgres
+ * 14+), so the next step of the spec will no longer see it alive. Termination goes
+ * one connection per query: a server refusal on one (no permissions, 42501) or
+ * one that did not exit within `waitMs` gives `BackendTerminationError` with the list of those already terminated,
+ * not a lost result. An empty filter is a refusal: "terminate everyone" must be
+ * written explicitly, as a condition.
  *
- * Права. Роль без `pg_read_all_stats` видит чужие соединения в
- * `pg_stat_activity` без типа и состояния (`backend_type` и `state` пусты).
- * Отбор по одному «клиентскому» типу молча выбросил бы их, и пустой список
- * читался бы как «снимать было некого». Поэтому скрытые соединения,
- * подходящие под видимые условия, тоже идут на снятие — и сервер отвечает
- * отказом прав (42501), если снимать их роли нельзя; а фильтр по `state`,
- * который у скрытых не проверить, при таких соединениях — отказ с
- * объяснением. Скрытые процессы репликации (walsender, в том числе
- * логический — у него есть роль) клиентскими не считаются: их pid
- * `pg_stat_replication` показывает любой роли, и выборка не зависит от прав
- * вызывающего. Без роли (`usename` пуст) — фоновые процессы сервера.
+ * Permissions. A role without `pg_read_all_stats` sees other connections in
+ * `pg_stat_activity` without a type and a state (`backend_type` and `state` are empty).
+ * Selecting by a single "client" type would silently throw them out, and an empty list
+ * would read as "there was nobody to terminate". That is why hidden connections
+ * matching the visible conditions also go for termination — and the server answers
+ * with a permission refusal (42501) if the role is not allowed to terminate them; and a filter by `state`,
+ * which cannot be checked for hidden ones, with such connections is a refusal with
+ * an explanation. Hidden replication processes (walsender, including
+ * a logical one — it has a role) do not count as client ones: their pids
+ * `pg_stat_replication` shows to any role, and the selection does not depend on the caller's
+ * permissions. Without a role (`usename` is empty) — server background processes.
  *
- * Явный `pid` соединения из другой базы без `database`/`anyDatabase` —
- * отказ, а не пустой список: «не снят, потому что в другой базе» иначе
- * неотличимо от «уже мёртв». Сервер старше 15 — отказ (поддерживаются
+ * An explicit `pid` of a connection from another database without `database`/`anyDatabase` is
+ * a refusal, not an empty list: "not terminated because it is in another database" would otherwise
+ * be indistinguishable from "already dead". A server older than 15 is a refusal (supported are
  * Postgres 15–18).
  */
 export const terminateBackends = async (
@@ -46,7 +46,7 @@ export const terminateBackends = async (
 ): Promise<readonly number[]> => {
   const conditions = [filter.pid, filter.applicationName, filter.user, filter.database, filter.state];
   if (conditions.every((condition) => condition === undefined)) {
-    throw new TypeError('фильтр соединений пуст: задайте pid, applicationName, user, database или state');
+    throw new TypeError('the connection filter is empty: set pid, applicationName, user, database or state');
   }
   for (const [field, value] of Object.entries({
     applicationName: filter.applicationName,
@@ -55,23 +55,23 @@ export const terminateBackends = async (
     state: filter.state,
   })) {
     if (value !== undefined && (typeof value !== 'string' || value === '')) {
-      // Пустая строка — не условие: applicationName '' совпал бы со всеми соединениями без имени.
-      throw new TypeError(`${field} — непустая строка, получено ${shownValue(value)}`);
+      // An empty string is not a condition: applicationName '' would match all connections without a name.
+      throw new TypeError(`${field} must be a non-empty string, got ${shownValue(value)}`);
     }
   }
   if (filter.anyDatabase === true && filter.database !== undefined) {
-    throw new TypeError('database и anyDatabase вместе противоречат друг другу');
+    throw new TypeError('database and anyDatabase together contradict each other');
   }
   const waitMs = options.waitMs ?? 5000;
   if (!Number.isSafeInteger(waitMs) || waitMs < 1) {
-    throw new RangeError(`waitMs — целое положительное число мс, получено ${valueText(waitMs)}`);
+    throw new RangeError(`waitMs must be a positive integer number of ms, got ${valueText(waitMs)}`);
   }
   const pids =
     filter.pid === undefined
       ? null
       : typeof filter.pid === 'number'
         ? [filter.pid]
-        : // Не список из JavaScript мимо типов (BigInt, строка) — пустой набор, то есть отказ ниже с текстом, а не «is not iterable».
+        : // Not a list from JavaScript bypassing the types (BigInt, a string) — an empty set, that is, a refusal below with a text, not "is not iterable".
           typeof filter.pid === 'object' &&
             filter.pid !== null &&
             typeof (filter.pid as { [Symbol.iterator]?: unknown })[Symbol.iterator] === 'function'
@@ -79,7 +79,7 @@ export const terminateBackends = async (
           : [];
   if (pids !== null && (pids.length === 0 || !pids.every((pid) => Number.isSafeInteger(pid) && pid >= 1))) {
     throw new TypeError(
-      `pid соединений — непустой список целых положительных, получено ${shownValue(filter.pid)}`,
+      `connection pids must be a non-empty list of positive integers, got ${shownValue(filter.pid)}`,
     );
   }
   return withOneConnection(connection, async (queryable) => {
@@ -91,7 +91,7 @@ export const terminateBackends = async (
       )?.v,
     );
     if (!(version >= 150_000)) {
-      throw new Error(`terminateBackends требует Postgres 15+ (поддерживаются 15–18), сервер ${version}`);
+      throw new Error(`terminateBackends requires Postgres 15+ (supported: 15–18), the server is ${version}`);
     }
     const candidates = (
       await queryable.query(
@@ -129,16 +129,16 @@ export const terminateBackends = async (
       ).rows as ReadonlyArray<{ pid: number; datname: string | null }>;
       if (elsewhere.length > 0) {
         throw new TypeError(
-          `соединения ${elsewhere.map((row) => `${row.pid} (база ${row.datname ?? 'нет'})`).join(', ')} вне области вызова: ` +
-            'задайте database или anyDatabase — иначе «не снят» неотличимо от «уже мёртв»',
+          `connections ${elsewhere.map((row) => `${row.pid} (database ${row.datname ?? 'none'})`).join(', ')} are outside the scope of the call: ` +
+            'set database or anyDatabase — otherwise "not terminated" is indistinguishable from "already dead"',
         );
       }
     }
     const hidden = candidates.filter((row) => row.hidden).map((row) => row.pid);
     if (filter.state !== undefined && hidden.length > 0) {
       throw new Error(
-        `роль не видит состояние соединений ${hidden.join(', ')}: фильтр по state молча пропустил бы их — ` +
-          'нужна роль pg_read_all_stats (или фильтр без state)',
+        `the role does not see the state of connections ${hidden.join(', ')}: a filter by state would silently skip them — ` +
+          'the pg_read_all_stats role is required (or a filter without state)',
       );
     }
     const terminated: number[] = [];
@@ -152,11 +152,11 @@ export const terminateBackends = async (
         );
         done = (rows[0] as { done: boolean } | undefined)?.done === true;
       } catch (error) {
-        // Отказ соединения вызывающего — любое значение (null, без прототипа): текст не бросает.
+        // A refusal of the caller's connection — any value (null, without a prototype): the text does not throw.
         const raw = (error as { code?: unknown } | null | undefined)?.code;
         const code = typeof raw === 'string' ? raw : undefined;
         throw new BackendTerminationError(
-          `сервер отказал в снятии соединения ${pid} (${code ?? 'без кода'}): ${error instanceof Error ? error.message : valueText(error)}; уже сняты: [${terminated.join(', ')}]`,
+          `the server refused to terminate connection ${pid} (${code ?? 'no code'}): ${error instanceof Error ? error.message : valueText(error)}; already terminated: [${terminated.join(', ')}]`,
           Object.freeze([...terminated]),
           Object.freeze([pid]),
           code,
@@ -167,7 +167,7 @@ export const terminateBackends = async (
         terminated.push(pid);
         continue;
       }
-      // Не снят: вышел сам между отбором и снятием (тогда просто не в списке) или не уложился в waitMs.
+      // Not terminated: it exited by itself between selection and termination (then it is simply not in the list) or did not make it within waitMs.
       const { rows } = await queryable.query(
         'SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_stat_activity WHERE pid = $1) AS alive',
         [pid],
@@ -178,7 +178,7 @@ export const terminateBackends = async (
     }
     if (survived.length > 0) {
       throw new BackendTerminationError(
-        `соединения не завершились за ${waitMs} мс: ${survived.join(', ')}; сняты: [${terminated.join(', ')}]`,
+        `connections did not finish within ${waitMs} ms: ${survived.join(', ')}; terminated: [${terminated.join(', ')}]`,
         Object.freeze([...terminated]),
         Object.freeze(survived),
         undefined,

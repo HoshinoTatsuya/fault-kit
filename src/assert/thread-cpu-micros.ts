@@ -1,6 +1,6 @@
 import { realProcess } from '../real-process';
 
-/** Процессорное время ЭТОГО потока, мкс: время, когда поток снят с ядра, сюда не входит. */
+/** The CPU time of THIS thread, µs: the time when the thread is off the core is not included. */
 export const threadCpuMicros = (): number => {
   const usage = realProcess.threadCpuUsage();
   return usage.user + usage.system;

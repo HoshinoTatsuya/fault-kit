@@ -1,20 +1,20 @@
 /**
- * pid, по которому можно слать сигнал: целое, по модулю больше 1 (отрицательное —
- * группа процессов). Остальное — отказ ДО `process.kill`, а не «нет процесса»:
- * для `kill()` эти значения не означают «никого».
+ * A pid a signal can be sent by: an integer with an absolute value greater than 1 (a negative one is
+ * a process group). Everything else is refused BEFORE `process.kill`, not "no process":
+ * for `kill()` these values do not mean "nobody".
  *
- * - `-1` — ВСЕ процессы, которым вызывающий вправе слать сигнал. 16.11.2026
- *   сентинел `child.pid ?? -1` под мутантом `??`→`&&` закрыл все приложения
- *   пользователя (`process.kill(-1, 'SIGTERM')`), включая VPN и Docker;
- * - `0` — своя группа процессов (то есть сам тест и его раннер);
- * - `1` / `-1` как группа — init/launchd;
- * - не целое число: `process.kill(NaN)` бросает, но позже и с чужим текстом.
+ * - `-1` — ALL processes the caller may send a signal to. On 16.11.2026
+ *   the sentinel `child.pid ?? -1` under a `??`→`&&` mutant closed all the user's
+ *   applications (`process.kill(-1, 'SIGTERM')`), including VPN and Docker;
+ * - `0` — the own process group (that is, the test itself and its runner);
+ * - `1` / `-1` as a group — init/launchd;
+ * - not an integer: `process.kill(NaN)` throws, but later and with a foreign text.
  *
- * Проверка стоит прямо перед вызовом: защита, которая проверяет ИСТОЧНИК pid,
- * а не значение, обходится следующим источником.
+ * The check stands right before the call: a guard that checks the SOURCE of the pid
+ * rather than the value is bypassed by the next source.
  */
 export const assertSignalablePid = (pid: number): void => {
   if (!Number.isSafeInteger(pid) || Math.abs(pid) <= 1) {
-    throw new RangeError(`pid ${String(pid)} не адресует один процесс или группу: сигнал не послан`);
+    throw new RangeError(`pid ${String(pid)} does not address one process or group: no signal was sent`);
   }
 };

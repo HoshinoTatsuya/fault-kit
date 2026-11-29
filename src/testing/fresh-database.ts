@@ -5,11 +5,11 @@ import { dropDatabase } from './drop-database';
 import { pgTarget } from './pg-target';
 
 /**
- * Своя база на файл спек. Горизонт VACUUM обычных таблиц считается по
- * соединениям ЭТОЙ базы, поэтому держатель снимка соседней спеки (воркеры
- * jest идут параллельно) не меняет здесь ни VACUUM, ни `horizonAge`.
- * `drop()` (и `await using`) — `DROP DATABASE … WITH (FORCE)`, Postgres 13+:
- * забытое соединение не оставит базу.
+ * A database of its own per spec file. The VACUUM horizon of ordinary tables is computed by
+ * the connections of THIS database, so a snapshot holder of a neighbouring spec (jest
+ * workers run in parallel) changes neither VACUUM nor `horizonAge` here.
+ * `drop()` (and `await using`) is `DROP DATABASE … WITH (FORCE)`, Postgres 13+:
+ * a forgotten connection will not leave the database behind.
  */
 export const freshDatabase = async (): Promise<{
   url: string;

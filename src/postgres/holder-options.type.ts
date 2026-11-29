@@ -1,10 +1,10 @@
 import type { HolderBaseOptions } from './holder-base-options.type';
 
 /**
- * Настройки держателей без блокировки таблицы (`holdSnapshot`,
- * `idleInTransaction`). `lockTimeoutMs` и `only` здесь — ошибка типа (и
- * `TypeError` в рантайме): настройки держателя блокировки (`LockHoldOptions`)
- * сюда не передаются молча проигнорированными.
+ * Options of holders without a table lock (`holdSnapshot`,
+ * `idleInTransaction`). `lockTimeoutMs` and `only` are a type error here (and
+ * a `TypeError` at runtime): the options of a lock holder (`LockHoldOptions`)
+ * are not passed here to be silently ignored.
  */
 export interface HolderOptions extends HolderBaseOptions {
   readonly lockTimeoutMs?: never;

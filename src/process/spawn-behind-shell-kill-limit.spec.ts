@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 
 import { spawnBehindShell } from './spawn-behind-shell';
 
-// Свойство встроенного модуля не переопределяется шпионом: настоящий spawn за jest.fn.
+// A property of a built-in module cannot be redefined by a spy: the real spawn behind a jest.fn.
 jest.mock('node:child_process', () => {
   const actual = jest.requireActual<typeof import('node:child_process')>('node:child_process');
   return { ...actual, spawn: jest.fn(actual.spawn) };
@@ -10,15 +10,15 @@ jest.mock('node:child_process', () => {
 const spawned = jest.mocked(spawn);
 
 /**
- * Неверный `killLimit` — отказ ДО запуска оболочки. Прежде оболочка уже шла
- * лидером новой группы и исполняла команду, а отказ приходил из конструктора
- * обёртки: вызывающий получал исключение, а оболочка и её команда оставались
- * жить без единой ссылки на них — сирота, которого никто не уберёт.
+ * An invalid `killLimit` is refused BEFORE the shell starts. Previously the shell was already running as
+ * the leader of a new group and executing the command, and the refusal came from the wrapper's
+ * constructor: the caller got an exception, while the shell and its command stayed
+ * alive without a single reference to them — an orphan nobody would clean up.
  */
-describe('spawnBehindShell: настройки проверяются до запуска', () => {
+describe('spawnBehindShell: the options are checked before the start', () => {
   beforeEach(() => spawned.mockClear());
 
-  it('КОНТРОЛЬ: верный killLimit — оболочка запускается ровно один раз (шпион перехватывает spawn)', async () => {
+  it('CONTROL: a valid killLimit — the shell starts exactly once (the spy intercepts spawn)', async () => {
     const wrapped = spawnBehindShell('true', [], { killLimit: 8 });
 
     expect(spawned).toHaveBeenCalledTimes(1);
@@ -26,13 +26,13 @@ describe('spawnBehindShell: настройки проверяются до за�
   });
 
   it.each([
-    ['отрицательный', -1],
-    ['дробный', 1.5],
-    ['без прототипа', Object.create(null) as unknown],
-  ])('killLimit %s — RangeError, и оболочка не запущена', (_label, killLimit) => {
+    ['negative', -1],
+    ['fractional', 1.5],
+    ['without a prototype', Object.create(null) as unknown],
+  ])('killLimit %s — a RangeError, and the shell is not started', (_label, killLimit) => {
     expect(() => spawnBehindShell('true', [], { killLimit: killLimit as number })).toThrow(
       new RangeError(
-        `killLimit — целое неотрицательное, получено ${typeof killLimit === 'number' ? killLimit : '[object Object]'}`,
+        `killLimit must be a non-negative integer, got ${typeof killLimit === 'number' ? killLimit : '[object Object]'}`,
       ),
     );
     expect(spawned).not.toHaveBeenCalled();

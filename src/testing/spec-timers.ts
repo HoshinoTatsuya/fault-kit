@@ -1,23 +1,23 @@
 import { createHook } from 'node:async_hooks';
 
 /**
- * Живые (и удерживающие процесс) таймеры, которые завёл код СПЕКИ, — а не
- * раннер тестов и не то, что жило в процессе до подключения этого модуля.
+ * Live (and process-holding) timers set up by the SPEC's code — not
+ * by the test runner and not what lived in the process before this module was loaded.
  *
- * Таймеры раннера: отложенная перерисовка строки состояния репортера jest
- * (`Status._debouncedEmit`), таймер потолка теста jest-circus. Когда jest
- * гонит файл в своём процессе, они живут рядом со спекой: тест длиннее
- * секунды заводит таймер репортера, он попадал в «базу» следующей проверки
- * ресурсов и к её концу срабатывал — проверка «примитив освободил всё»
- * краснела на исправном коде в зависимости от порядка тестов. Таймер —
- * раннера, если кадр, вызвавший `setTimeout`, — код jest в node_modules.
+ * Runner timers: the deferred redraw of the jest reporter's status line
+ * (`Status._debouncedEmit`), the jest-circus test ceiling timer. When jest
+ * runs a file in its own process, they live next to the spec: a test longer than
+ * a second sets up a reporter timer, it got into the "base" of the next resource
+ * check and fired by its end — the check "the primitive released everything"
+ * went red on correct code depending on the test order. A timer is the
+ * runner's if the frame that called `setTimeout` is jest code in node_modules.
  *
- * Таймеры, заведённые ДО подключения модуля (воркер jest между файлами,
- * предыдущий файл того же воркера), хук не видел вовсе: прежде их считали
- * вычитанием «все активные минус раннера», и такой таймер, сработавший
- * посреди проверки, краснил её на исправном коде (jest 30.5, 2 прогона из 4).
- * Теперь считаются только таймеры, чьё создание хук видел, — код спеки
- * подключает этот модуль раньше, чем заводит свои.
+ * Timers set up BEFORE the module was loaded (a jest worker between files,
+ * the previous file of the same worker) were not seen by the hook at all: previously they were counted
+ * by subtraction "all active minus the runner's", and such a timer firing
+ * in the middle of a check turned it red on correct code (jest 30.5, 2 runs out of 4).
+ * Now only timers whose creation the hook saw are counted — the spec code
+ * loads this module before setting up its own.
  */
 export const SPEC_TIMERS: { refCount(): number } = ((): { refCount(): number } => {
   const runnerFrame =
@@ -32,7 +32,7 @@ export const SPEC_TIMERS: { refCount(): number } = ((): { refCount(): number } =
       Error.stackTraceLimit = 30;
       const frames = String(new Error().stack).split('\n').slice(1);
       Error.stackTraceLimit = limit;
-      // Кадр, вызвавший setTimeout/setInterval: выше него — сам этот слушатель и внутренности node.
+      // The frame that called setTimeout/setInterval: above it are this listener itself and node internals.
       const at = frames.findIndex((frame) => /\bset(?:Timeout|Interval)\b/.test(frame));
       const caller = at < 0 ? undefined : frames[at + 1];
       if (caller === undefined || !runnerFrame.test(caller)) {
@@ -43,9 +43,9 @@ export const SPEC_TIMERS: { refCount(): number } = ((): { refCount(): number } =
       timers.delete(asyncId);
     },
   }).enable();
-  // Снятый с учёта (unref) таймер в process.getActiveResourcesInfo() не виден — и здесь не считается.
-  // Снятый clearTimeout или сработавший — тоже: событие destroy хука приходит позже, а `_destroyed`
-  // стоит сразу (hasRef() у него по-прежнему true).
+  // A timer removed from accounting (unref) is not visible in process.getActiveResourcesInfo() — and is not counted here.
+  // One cleared by clearTimeout or one that fired — neither: the hook's destroy event comes later, while `_destroyed`
+  // is set right away (hasRef() is still true for it).
   return {
     refCount: () =>
       [...timers.values()].filter((timer) => timer._destroyed !== true && timer.hasRef()).length,

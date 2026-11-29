@@ -4,11 +4,11 @@ import type { HolderOptions } from './holder-options.type';
 import type { PgConnection } from './pg-connection.type';
 
 /**
- * Держатель горизонта: транзакция REPEATABLE READ со снимком, взятым при
- * открытии. Пока она открыта, VACUUM не убирает строки, умершие после снимка,
- * — так выглядит длинный отчёт, забытая транзакция в пуле, реплика с
- * `hot_standby_feedback`. Строки, удалённые ДО вызова, VACUUM уберёт: снимок
- * их уже не видит.
+ * A horizon holder: a REPEATABLE READ transaction with a snapshot taken on
+ * opening. While it is open, VACUUM does not remove rows that died after the snapshot
+ * — this is what a long report, a forgotten transaction in a pool, a replica with
+ * `hot_standby_feedback` look like. Rows deleted BEFORE the call are removed by VACUUM: the snapshot
+ * no longer sees them.
  */
 export const holdSnapshot = async (
   connection: PgConnection,

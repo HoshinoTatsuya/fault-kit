@@ -1,8 +1,8 @@
-/** Примитив процессов не умеет эту платформу (Windows: нет групп процессов POSIX и `/bin/sh`). */
+/** The process primitive does not support this platform (Windows: no POSIX process groups and no `/bin/sh`). */
 export class UnsupportedPlatformError extends Error {
   public override readonly name = 'UnsupportedPlatformError';
 
   public constructor(public readonly platform: string) {
-    super(`примитивы процессов не поддерживают платформу ${platform}: нужны Linux или macOS`);
+    super(`the process primitives do not support the platform ${platform}: Linux or macOS is required`);
   }
 }

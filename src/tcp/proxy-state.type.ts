@@ -1,4 +1,4 @@
-/** Общее состояние прокси, которое читает каждое направление при каждой передаче. */
+/** The shared proxy state that each direction reads on every transmission. */
 export interface ProxyState {
   frozen: boolean;
   latencyMs: number;

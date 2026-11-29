@@ -3,7 +3,7 @@ import { readProcTable } from './read-proc-table';
 import { readPsTable } from './read-ps-table';
 import { UnsupportedPlatformError } from './unsupported-platform.error';
 
-/** Все процессы машины (видимые пользователю), включая зомби. Linux — `/proc`, macOS/BSD — `ps`. */
+/** All processes of the machine (visible to the user), including zombies. Linux — `/proc`, macOS/BSD — `ps`. */
 export const listProcesses = (): Promise<readonly ProcessInfo[]> => {
   if (process.platform === 'linux') {
     return readProcTable();

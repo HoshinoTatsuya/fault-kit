@@ -3,18 +3,18 @@ import type { ChildProcess } from 'node:child_process';
 import { ShellWrappedProcess } from './shell-wrapped-process';
 
 /**
- * Опечатка в `killLimit` из JavaScript мимо типов — отказ с текстом, а не
- * TypeError вместо него. Оболочка — подделка без процесса: отказ настроек
- * приходит до того, как обёртка запомнит pid, и сигнала не будет ни при каком
- * исходе.
+ * A typo in `killLimit` from JavaScript bypassing the types is a refusal with a text, not
+ * a TypeError instead of it. The shell is a fake without a process: the options refusal
+ * comes before the wrapper remembers the pid, and there will be no signal on any
+ * outcome.
  */
-describe('ShellWrappedProcess: «странный» killLimit — понятный отказ', () => {
+describe('ShellWrappedProcess: a "strange" killLimit — a clear refusal', () => {
   const fakeShell = (): ChildProcess => ({ pid: 999_999, on: () => undefined }) as unknown as ChildProcess;
 
   it.each([
-    ['без прототипа', (): unknown => Object.create(null)],
+    ['without a prototype', (): unknown => Object.create(null)],
     [
-      'с бросающим toString',
+      'with a throwing toString',
       (): unknown => ({
         toString: () => {
           throw new Error('toString');
@@ -22,16 +22,16 @@ describe('ShellWrappedProcess: «странный» killLimit — понятны
       }),
     ],
     [
-      'с бросающим Symbol.toPrimitive',
+      'with a throwing Symbol.toPrimitive',
       (): unknown => ({
         [Symbol.toPrimitive]: () => {
           throw new Error('toPrimitive');
         },
       }),
     ],
-  ])('killLimit — значение %s', (_label, make) => {
+  ])('killLimit — value %s', (_label, make) => {
     expect(() => new ShellWrappedProcess(fakeShell(), { killLimit: make() as number })).toThrow(
-      'killLimit — целое неотрицательное, получено [object Object]',
+      'killLimit must be a non-negative integer, got [object Object]',
     );
   });
 });

@@ -8,7 +8,7 @@ import { settledResources } from '../testing/settled-resources';
 import { DROP_MODE } from './drop-mode.constant';
 import { FaultProxy } from './fault-proxy';
 
-describe('FaultProxy (эхо-сервер за прокси)', () => {
+describe('FaultProxy (an echo server behind the proxy)', () => {
   let echo: Awaited<ReturnType<typeof startEchoServer>>;
   let proxy: FaultProxy;
   const sockets: Socket[] = [];
@@ -32,7 +32,7 @@ describe('FaultProxy (эхо-сервер за прокси)', () => {
     return opened;
   };
 
-  it('без отказов — прозрачен; счётчики считают переданные байты', async () => {
+  it('without failures — transparent; the counters count the transmitted bytes', async () => {
     const c = await open();
     c.socket.write('hello');
     expect(await c.receive(5)).toBe('hello');
@@ -47,14 +47,14 @@ describe('FaultProxy (эхо-сервер за прокси)', () => {
     });
   });
 
-  it('freeze: ни ответа, ни ошибки, ни закрытия, пока сервер напрямую отвечает 20 раз; thaw — отдаёт накопленное', async () => {
+  it('freeze: neither an answer nor an error nor a close while the server answers directly 20 times; thaw — delivers what accumulated', async () => {
     const c = await open();
     c.socket.write('a');
     await c.receive(1);
     proxy.freeze();
     const before = proxy.stats();
     c.socket.write('frozen');
-    await expectPendingThrough(c.receive(7), roundTrips(20, echo.roundTrip), 'эхо за замёрзшим прокси');
+    await expectPendingThrough(c.receive(7), roundTrips(20, echo.roundTrip), 'echo behind a frozen proxy');
     expect(c.events).toEqual([]);
     expect(proxy.stats()).toEqual(before);
     proxy.thaw();
@@ -62,7 +62,7 @@ describe('FaultProxy (эхо-сервер за прокси)', () => {
     expect(c.events).toEqual([]);
   });
 
-  it('freeze действует и на соединения, открытые во время заморозки', async () => {
+  it('freeze also applies to connections opened during the freeze', async () => {
     proxy.freeze();
     const c = await open();
     c.socket.write('new');
@@ -72,7 +72,7 @@ describe('FaultProxy (эхо-сервер за прокси)', () => {
     expect(await c.receive(3)).toBe('new');
   });
 
-  it('drop(reset): клиент получает ECONNRESET; новые соединения работают', async () => {
+  it('drop(reset): the client gets ECONNRESET; new connections work', async () => {
     const c = await open();
     c.socket.write('x');
     await c.receive(1);
@@ -85,7 +85,7 @@ describe('FaultProxy (эхо-сервер за прокси)', () => {
     expect(await next.receive(5)).toBe('again');
   });
 
-  it('drop(close): клиент получает FIN без ошибки', async () => {
+  it('drop(close): the client gets FIN without an error', async () => {
     const c = await open();
     c.socket.write('x');
     await c.receive(1);
@@ -95,11 +95,11 @@ describe('FaultProxy (эхо-сервер за прокси)', () => {
     expect(c.events).toEqual(['end', 'close']);
   });
 
-  it('drop с неизвестным способом — отказ', () => {
+  it('drop with an unknown mode is refused', () => {
     expect(() => proxy.drop('rst' as never)).toThrow(RangeError);
   });
 
-  it('latency: ответ задержан, пока сервер напрямую отвечает 20 раз; снятие задержки отпускает накопленное', async () => {
+  it('latency: the answer is delayed while the server answers directly 20 times; removing the delay releases what accumulated', async () => {
     const c = await open();
     proxy.latency(60_000);
     c.socket.write('slow');
@@ -108,37 +108,37 @@ describe('FaultProxy (эхо-сервер за прокси)', () => {
     expect(await c.receive(4)).toBe('slow');
   });
 
-  it('latency: уменьшение задержки на ходу не переставляет куски местами', async () => {
+  it('latency: reducing the delay on the fly does not reorder chunks', async () => {
     const c = await open();
     proxy.latency(200);
     c.socket.write('first-');
-    // Кусок 'first-' дошёл до прокси и стоит в очереди задержки: эхо не пришло.
+    // The chunk 'first-' reached the proxy and waits in the delay queue: the echo did not arrive.
     await roundTrips(5, echo.roundTrip);
     proxy.latency(1);
     c.socket.write('second');
     expect(await c.receive(12)).toBe('first-second');
   });
 
-  it('latency: отрицательная или нечисловая — отказ', () => {
+  it('latency: a negative or non-numeric one is refused', () => {
     expect(() => proxy.latency(-1)).toThrow(RangeError);
     expect(() => proxy.latency(Number.NaN)).toThrow(RangeError);
   });
 
-  it('latency больше потолка таймера Node (2³¹−1) — отказ: setTimeout поставил бы 1 мс и перезаводил таймер', () => {
-    expect(() => proxy.latency(2 ** 31)).toThrow('задержка — число мс от 0 до 2147483647');
+  it('latency above the Node timer ceiling (2³¹−1) is refused: setTimeout would set 1 ms and re-arm the timer', () => {
+    expect(() => proxy.latency(2 ** 31)).toThrow('the delay must be a number of ms from 0 to 2147483647');
     expect(() => proxy.latency(2 ** 31 - 1)).not.toThrow();
     proxy.latency(0);
   });
 
-  it('blackholeNew: не булево — отказ, а не молча включённое поглощение', () => {
-    expect(() => proxy.blackholeNew('false' as never)).toThrow('blackholeNew — true или false');
+  it('blackholeNew: a non-boolean is refused, not silently enabled swallowing', () => {
+    expect(() => proxy.blackholeNew('false' as never)).toThrow('blackholeNew must be true or false');
     expect(() => proxy.blackholeNew(0 as never)).toThrow(TypeError);
   });
 
-  it('blackholeNew: новое соединение установлено и не обслуживается; старое работает; выключение — снова обслуживает', async () => {
+  it('blackholeNew: a new connection is established and not served; the old one works; turning it off — serves again', async () => {
     const old = await open();
-    // 'connect' у клиента раньше, чем прокси принял соединение: без обмена
-    // старое соединение могло бы быть принято уже после blackholeNew().
+    // The client's 'connect' comes before the proxy has accepted the connection: without an exchange
+    // the old connection could have been accepted already after blackholeNew().
     old.socket.write('1');
     await old.receive(1);
     proxy.blackholeNew();
@@ -155,7 +155,7 @@ describe('FaultProxy (эхо-сервер за прокси)', () => {
     expect(proxy.stats()).toMatchObject({ accepted: 3, active: 3, blackholed: 1 });
   });
 
-  it('close: разрешается, когда закрыто всё, включая задержанные (висящий таймер) и поглощённые соединения', async () => {
+  it('close: resolves when everything is closed, including delayed (a hanging timer) and swallowed connections', async () => {
     const baseline = await settledResources(echo.whenConnections(1));
     const frozen = await FaultProxy.start({ host: '127.0.0.1', port: echo.port });
     const a = await client(frozen.port);
@@ -168,8 +168,8 @@ describe('FaultProxy (эхо-сервер за прокси)', () => {
     frozen.blackholeNew();
     const b = await client(frozen.port);
     expect(b.events).toEqual([]);
-    // Без freeze: заморозка перекачивает очередь и снимает таймер задержки, а
-    // проверить надо именно то, что close снимает ВИСЯЩИЙ таймер задержки.
+    // Without freeze: a freeze pumps the queue and clears the delay timer, while
+    // what must be checked is exactly that close clears a HANGING delay timer.
     await roundTrips(3, echo.roundTrip);
     const closed = Promise.all([a, b].map((c) => new Promise((resolve) => c.socket.once('close', resolve))));
     await frozen.close();
@@ -178,7 +178,7 @@ describe('FaultProxy (эхо-сервер за прокси)', () => {
     await expect(frozen.close()).resolves.toBeUndefined();
   });
 
-  it('close замороженного прокси с накопленным — тоже без остатка', async () => {
+  it('close of a frozen proxy with accumulated data — also without leftovers', async () => {
     const baseline = await settledResources(echo.whenConnections(1));
     const frozen = await FaultProxy.start({ host: '127.0.0.1', port: echo.port });
     const a = await client(frozen.port);
@@ -191,7 +191,7 @@ describe('FaultProxy (эхо-сервер за прокси)', () => {
     expect(await settledResources(echo.whenConnections(1))).toEqual(baseline);
   });
 
-  it('Symbol.asyncDispose закрывает прокси', async () => {
+  it('Symbol.asyncDispose closes the proxy', async () => {
     const baseline = await settledResources(echo.whenConnections(1));
     {
       await using disposable = await FaultProxy.start({ host: '127.0.0.1', port: echo.port });

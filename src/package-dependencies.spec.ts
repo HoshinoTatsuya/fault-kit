@@ -2,12 +2,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 /**
- * Объявленные зависимости совпадают с тем, что грузит ПОСТАВЛЯЕМЫЙ код
- * (src без спек и без src/testing): каждый внешний импорт объявлен в
- * dependencies или peerDependencies, и каждая объявленная зависимость
- * действительно импортируется. Лишняя peer-зависимость — ложное требование
- * к потребителю (менеджер пакетов предупреждает о ней и тянет её версии в
- * разрешение), неучтённая — падение у потребителя без неё.
+ * The declared dependencies match what the SHIPPED code loads
+ * (src without specs and without src/testing): each external import is declared in
+ * dependencies or peerDependencies, and each declared dependency
+ * is really imported. An extra peer dependency is a false requirement
+ * to the consumer (the package manager warns about it and pulls its versions into
+ * the resolution), an undeclared one is a failure at a consumer without it.
  */
 const ROOT = join(__dirname, '..');
 const manifest = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as {
@@ -24,7 +24,7 @@ const shippedFiles = (dir: string): string[] =>
     return entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts') ? [path] : [];
   });
 
-/** Имя пакета внешнего импорта (`@scope/name/sub` → `@scope/name`); относительные и `node:` — не внешние. */
+/** The package name of an external import (`@scope/name/sub` → `@scope/name`); relative and `node:` ones are not external. */
 const packageOf = (specifier: string): string | undefined => {
   if (specifier.startsWith('.') || specifier.startsWith('node:')) {
     return undefined;
@@ -33,7 +33,7 @@ const packageOf = (specifier: string): string | undefined => {
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
 };
 
-describe('зависимости пакета', () => {
+describe('package dependencies', () => {
   const files = shippedFiles(join(ROOT, 'src'));
   const imported = new Map<string, string[]>();
   for (const file of files) {
@@ -50,16 +50,16 @@ describe('зависимости пакета', () => {
     ...Object.keys(manifest.peerDependencies ?? {}),
   ]);
 
-  it('выборка не выродилась: файлов поставки больше 60, внешний импорт найден', () => {
+  it('the sample did not degenerate: more than 60 shipped files, an external import is found', () => {
     expect(files.length).toBeGreaterThan(60);
     expect([...imported.keys()]).toContain('pg');
   });
 
-  it('каждый внешний импорт объявлен', () => {
+  it('every external import is declared', () => {
     expect([...imported.keys()].filter((name) => !declared.has(name))).toEqual([]);
   });
 
-  it('каждая объявленная зависимость импортируется (типы — тоже: @types/<имя> при импорте <имя>)', () => {
+  it('every declared dependency is imported (types too: @types/<name> when <name> is imported)', () => {
     const used = (name: string): boolean =>
       imported.has(name) || (name.startsWith('@types/') && imported.has(name.slice('@types/'.length)));
     expect([...declared].filter((name) => !used(name))).toEqual([]);

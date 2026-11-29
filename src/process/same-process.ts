@@ -1,10 +1,10 @@
 import type { ProcessInfo } from './process-info.type';
 
 /**
- * Та же запись таблицы — тот же процесс: pid, момент старта и команда. pid
- * переиспользуется, момент старта на macOS — с точностью до секунды; команда
- * сужает совпадение ещё. Процесс, сменивший команду (exec), считается
- * другим — для уборки это безопасная сторона: лишний не убит.
+ * The same table entry is the same process: pid, start moment and command. A pid
+ * is reused, the start moment on macOS has a precision of a second; the command
+ * narrows the match further. A process that changed its command (exec) counts as
+ * another one — for cleanup that is the safe side: no extra process is killed.
  */
 export const sameProcess = (a: ProcessInfo, b: ProcessInfo): boolean =>
   a.pid === b.pid && a.startedAt === b.startedAt && a.command === b.command;

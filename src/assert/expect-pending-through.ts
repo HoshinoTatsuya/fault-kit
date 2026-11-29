@@ -5,55 +5,55 @@ import { FaultAssertionError } from './fault-assertion.error';
 import { runWindow } from './run-window';
 
 /**
- * «Не произошло за окно»: работа не завершилась — ни ответом, ни ОТКАЗОМ, —
- * пока не наступила граница. Ровно то, что отличает замёрзшую сеть от
- * оборванной: на обрыв клиент отвечает ошибкой, на заморозку — ничем.
+ * "Did not happen within the window": the work did not settle — neither with an answer nor with a REFUSAL —
+ * before the boundary came. Exactly what tells a frozen network from a
+ * broken one: a client answers a break with an error, a freeze with nothing.
  *
- * Окно обязано БЫТЬ, иначе «не произошло» ничего не значит. Поэтому отказ
- * утверждения, а не зелёный результат:
- * - свидетель окна отказал (прямой клиент не подключён — ни одного обмена не было);
- * - свидетель разрешился сразу, не дав циклу событий ни одной макрозадачи
- *   (`Promise.resolve()`, цикл из нуля обращений, событие, случившееся до вызова);
+ * The window must EXIST, otherwise "did not happen" means nothing. That is why it is a refusal
+ * of the assertion, not a green result, when:
+ * - the window witness rejected (a direct client is not connected — there was not a single exchange);
+ * - the witness resolved right away without giving the event loop a single macrotask
+ *   (`Promise.resolve()`, a loop of zero calls, an event that happened before the call);
  * - `{ turns: 0 }`;
- * - свидетель-событие, который закрыл сам цикл (`nextTurn()`, два
- *   `setImmediate`) раньше двух оборотов: за такое окно не успевает ни один
- *   обмен по сети, даже с сервером в том же процессе, — «не пришёл» было бы
- *   зелёным на исправно отвечающем сервере. Свидетель, разрешённый вводом-
- *   выводом (ответ другого процесса), — настоящий обмен и в один оборот.
- *   Для работы без ввода-вывода окно задаётся оборотами — `{ turns: N }`.
+ * - an event witness that the loop itself closed (`nextTurn()`, two
+ *   `setImmediate`) earlier than two turns: within such a window not a single
+ *   network exchange makes it, even with a server in the same process — "did not arrive" would be
+ *   green on a server that answers correctly. A witness resolved by I/O
+ *   (an answer from another process) is a real exchange even in one turn.
+ *   For work without I/O the window is set in turns — `{ turns: N }`.
  *
- * Отказ работы ПОСЛЕ проверки этим вызовом уже обработан (наблюдатель
- * подписан), поэтому необработанным не станет; вызывающий может ждать ту же
- * работу дальше и увидит её исход.
+ * A refusal of the work AFTER the check is already handled by this call (an observer
+ * is subscribed), so it does not become unhandled; the caller may wait for the same
+ * work further and will see its outcome.
  */
 export const expectPendingThrough = async (
   work: PromiseLike<unknown>,
   window: Deadline,
-  label = 'работа',
+  label = 'work',
 ): Promise<void> => {
   if ('turns' in window && window.turns === 0) {
-    throw new RangeError('окно из нуля оборотов ничего не проверяет: нужно хотя бы 1');
+    throw new RangeError('a window of zero turns checks nothing: at least 1 is needed');
   }
   const outcome = await runWindow(asPromise(work), window);
   if (outcome.state.kind !== 'pending') {
     throw new FaultAssertionError(
-      `${label}: ${describeSettle(outcome.state)} внутри окна, где не должна была`,
+      `${label}: ${describeSettle(outcome.state)} inside the window where it should not have`,
     );
   }
   if (outcome.boundary === 'rejected') {
     throw new FaultAssertionError(
-      `${label}: свидетель окна отказал (${describeSettle({ kind: 'rejected', reason: outcome.reason })}) — окно не доказано`,
+      `${label}: the window witness rejected (${describeSettle({ kind: 'rejected', reason: outcome.reason })}) — the window is not proven`,
     );
   }
   if (outcome.immediate) {
     throw new FaultAssertionError(
-      `${label}: свидетель окна разрешился сразу, не дав циклу событий ни одной макрозадачи — окно нулевой длины`,
+      `${label}: the window witness resolved right away without giving the event loop a single macrotask — a zero-length window`,
     );
   }
   if (outcome.short) {
     throw new FaultAssertionError(
-      `${label}: свидетель окна закрыт оборотом цикла раньше двух оборотов — за такое окно не успевает ни один ` +
-        'обмен по сети и на исправном сервере; для работы без ввода-вывода задайте { turns: N }',
+      `${label}: the window witness was closed by a loop turn earlier than two turns — within such a window not a single ` +
+        'network exchange makes it even on a correct server; for work without I/O set { turns: N }',
     );
   }
 };

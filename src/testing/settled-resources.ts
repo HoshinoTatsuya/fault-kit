@@ -2,9 +2,9 @@ import { nextTurn } from '../assert/next-turn';
 import { activeResources } from './active-resources';
 
 /**
- * Ресурсы процесса после того, как улеглись запросы (ConnectWrap живёт до
- * следующего оборота после 'connect'): `ready` — событие «внешние стороны
- * пришли в ожидаемое состояние», затем два оборота цикла.
+ * The process resources after the requests have settled (ConnectWrap lives until
+ * the next turn after 'connect'): `ready` — the event "the external sides
+ * reached the expected state", then two loop turns.
  */
 export const settledResources = async (
   ready: PromiseLike<unknown> = Promise.resolve(),

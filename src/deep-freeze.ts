@@ -1,15 +1,15 @@
 /**
- * Заморозить экспортированное значение целиком, со вложенными объектами,
- * массивами и функциями (их свойствами), по ВСЕМ собственным ключам — и
- * символьным, и неперечислимым. `as const` — только тип: без заморозки любая
- * зависимость потребителя переписала бы словарь для всего процесса.
+ * Freeze an exported value entirely, with nested objects,
+ * arrays and functions (their properties), by ALL own keys — both
+ * symbol and non-enumerable ones. `as const` is only a type: without freezing any
+ * dependency of the consumer could rewrite the vocabulary for the whole process.
  *
- * Отказ при загрузке — для значений, которые заморозка не защищает:
- * регулярное выражение с флагом g или y (его `lastIndex` — общее изменяемое
- * состояние; без этих флагов `lastIndex` не используется), Set, Map, WeakSet,
- * WeakMap (заморозка не мешает `add`/`set`), Date (`setTime`), типизированные
- * массивы, ArrayBuffer и DataView (байты меняются, а непустой типизированный
- * массив не замораживается вовсе).
+ * A refusal at load time — for values that freezing does not protect:
+ * a regular expression with the g or y flag (its `lastIndex` is shared mutable
+ * state; without these flags `lastIndex` is not used), Set, Map, WeakSet,
+ * WeakMap (freezing does not prevent `add`/`set`), Date (`setTime`), typed
+ * arrays, ArrayBuffer and DataView (the bytes change, and a non-empty typed
+ * array is not frozen at all).
  */
 export function deepFreeze<T>(value: T, seen: WeakSet<object> = new WeakSet()): T {
   if ((typeof value !== 'object' && typeof value !== 'function') || value === null || seen.has(value)) {
@@ -17,16 +17,14 @@ export function deepFreeze<T>(value: T, seen: WeakSet<object> = new WeakSet()): 
   }
   seen.add(value);
   if (value instanceof RegExp && (value.global || value.sticky)) {
-    throw new Error(
-      `регулярное выражение /${value.source}/${value.flags} в замороженном словаре: флаг g или y`,
-    );
+    throw new Error(`regular expression /${value.source}/${value.flags} in a frozen vocabulary: flag g or y`);
   }
   const mutable = [Set, Map, WeakSet, WeakMap, Date, ArrayBuffer, DataView].find(
     (kind) => value instanceof kind,
   );
   if (mutable !== undefined || ArrayBuffer.isView(value)) {
     throw new Error(
-      `${(value as object).constructor.name} в замороженном словаре: заморозка не мешает изменять его содержимое`,
+      `${(value as object).constructor.name} in a frozen vocabulary: freezing does not prevent changing its contents`,
     );
   }
   Object.freeze(value);

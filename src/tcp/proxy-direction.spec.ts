@@ -5,7 +5,7 @@ import { ProxyDirection } from './proxy-direction';
 import type { ProxyState } from './proxy-state.type';
 import { QUEUE_HIGH_WATER_BYTES } from './queue-high-water.constant';
 
-/** Сокет-подделка: журнал вызовов вместо сети. `writeResult` — что вернёт `write()` (false — буфер полон). */
+/** A fake socket: a call log instead of a network. `writeResult` — what `write()` returns (false — the buffer is full). */
 class FakeSocket extends EventEmitter {
   public destroyed = false;
   public connecting = false;
@@ -13,7 +13,7 @@ class FakeSocket extends EventEmitter {
   public writeResult = true;
   public readonly calls: string[] = [];
 
-  /** Ошибка, с которой завершается запись (колбэк записи), — как у сокета, так и не подключившегося к цели. */
+  /** The error with which a write ends (the write callback) — as for a socket that never connected to the target. */
   public writeError: Error | undefined;
 
   public write(chunk: Buffer, done?: (error?: Error | null) => void): boolean {
@@ -57,15 +57,15 @@ const setup = (
   return { from, to, direction, forwarded };
 };
 
-describe('ProxyDirection (сокеты-подделки)', () => {
-  it('запись завершилась ошибкой (цель не подключилась) — байты не считаются переданными', () => {
+describe('ProxyDirection (fake sockets)', () => {
+  it('a write ended with an error (the target did not connect) — the bytes do not count as transmitted', () => {
     const { from, to, forwarded } = setup();
     to.writeError = new Error('ECONNREFUSED');
     from.emit('data', Buffer.from('lost'));
     expect([to.calls, forwarded]).toEqual([['write:lost'], []]);
   });
 
-  it('данные, затем FIN источника — в том же порядке; счётчик — переданные байты', () => {
+  it('data, then the source FIN — in the same order; the counter is the transmitted bytes', () => {
     const { from, to, forwarded } = setup();
     from.emit('data', Buffer.from('ab'));
     from.emit('data', Buffer.from('cde'));
@@ -75,21 +75,21 @@ describe('ProxyDirection (сокеты-подделки)', () => {
     expect(forwarded).toEqual([2, 3]);
   });
 
-  it('обрыв источника без FIN — RST приёмнику ПОСЛЕ данных, отправленных раньше', () => {
+  it('a source break without FIN — RST to the sink AFTER the data sent earlier', () => {
     const { from, to } = setup();
-    from.emit('data', Buffer.from('ответ'));
+    from.emit('data', Buffer.from('answer'));
     from.emit('close', true);
-    expect(to.calls).toEqual(['write:ответ', 'reset']);
+    expect(to.calls).toEqual(['write:answer', 'reset']);
   });
 
-  it('обрыв источника, пока приёмник ещё подключается, — destroy (RST слать некуда)', () => {
+  it('a source break while the sink is still connecting — destroy (there is nowhere to send RST)', () => {
     const { from, to } = setup();
     to.connecting = true;
     from.emit('close', true);
     expect(to.calls).toEqual(['destroy']);
   });
 
-  it('под заморозкой не идут ни данные, ни FIN, ни RST; разморозка отдаёт всё по порядку', () => {
+  it('under a freeze neither data nor FIN nor RST go; a thaw delivers everything in order', () => {
     const state: ProxyState = { frozen: true, latencyMs: 0 };
     const { from, to, direction } = setup(state);
     from.emit('data', Buffer.from('x'));
@@ -102,7 +102,7 @@ describe('ProxyDirection (сокеты-подделки)', () => {
     expect(from.paused).toBe(false);
   });
 
-  it('RST под заморозкой стоит в очереди до разморозки', () => {
+  it('an RST under a freeze waits in the queue until the thaw', () => {
     const state: ProxyState = { frozen: true, latencyMs: 0 };
     const { from, to, direction } = setup(state);
     from.emit('close', true);
@@ -112,7 +112,7 @@ describe('ProxyDirection (сокеты-подделки)', () => {
     expect(to.calls).toEqual(['reset']);
   });
 
-  it('write() === false останавливает передачу до drain: в буфер сокета уходит один кусок, а не вся очередь', () => {
+  it('write() === false stops the transmission until drain: one chunk goes into the socket buffer, not the whole queue', () => {
     const { from, to, direction } = setup();
     to.writeResult = false;
     from.emit('data', Buffer.from('1'));
@@ -130,7 +130,7 @@ describe('ProxyDirection (сокеты-подделки)', () => {
     expect(direction.queuedBytes).toBe(0);
   });
 
-  it('очередь дошла до потолка — источник на паузе; ниже потолка — снова читается', () => {
+  it('the queue reached the ceiling — the source is paused; below the ceiling — it is read again', () => {
     const state: ProxyState = { frozen: false, latencyMs: 60_000 };
     const { from, direction } = setup(state);
     from.emit('data', Buffer.alloc(QUEUE_HIGH_WATER_BYTES - 1));
@@ -145,7 +145,7 @@ describe('ProxyDirection (сокеты-подделки)', () => {
     direction.dispose();
   });
 
-  it('afterFinal: после доставленного FIN, после RST, после закрытия приёмника; данные — не последнее слово', () => {
+  it('afterFinal: after a delivered FIN, after RST, after the sink is closed; data is not the last word', () => {
     const viaEnd = setup();
     const ended: string[] = [];
     viaEnd.direction.afterFinal(() => ended.push('final'));
@@ -164,34 +164,34 @@ describe('ProxyDirection (сокеты-подделки)', () => {
     viaClose.to.emit('close', false);
     expect(closed).toEqual(['final']);
     const late: string[] = [];
-    viaEnd.direction.afterFinal(() => late.push('сразу'));
-    expect(late).toEqual(['сразу']);
+    viaEnd.direction.afterFinal(() => late.push('right away'));
+    expect(late).toEqual(['right away']);
   });
 
-  it('потолок очереди — ровно 1 MiB', () => {
+  it('the queue ceiling is exactly 1 MiB', () => {
     expect(QUEUE_HIGH_WATER_BYTES).toBe(1024 * 1024);
   });
 
-  it('приёмник закрыт — очередь выброшена, дальше ничего не передаётся', () => {
+  it('the sink is closed — the queue is dropped, nothing more is transmitted', () => {
     const state: ProxyState = { frozen: true, latencyMs: 0 };
     const { from, to, direction } = setup(state);
-    from.emit('data', Buffer.from('потеряется'));
+    from.emit('data', Buffer.from('lost'));
     to.emit('close', false);
     expect(direction.queuedBytes).toBe(0);
     state.frozen = false;
-    from.emit('data', Buffer.from('после'));
+    from.emit('data', Buffer.from('after'));
     direction.pump();
     expect(to.calls).toEqual([]);
   });
 
-  it('приёмник уничтожен (до события close) — передача не идёт', () => {
+  it('the sink is destroyed (before the close event) — the transmission does not go', () => {
     const { from, to } = setup();
     to.destroyed = true;
     from.emit('data', Buffer.from('x'));
     expect(to.calls).toEqual([]);
   });
 
-  it('dispose: события источника после него игнорируются', () => {
+  it('dispose: source events after it are ignored', () => {
     const { from, to, direction } = setup();
     direction.dispose();
     from.emit('data', Buffer.from('x'));
@@ -199,7 +199,7 @@ describe('ProxyDirection (сокеты-подделки)', () => {
     expect(to.calls).toEqual([]);
   });
 
-  it('источник уничтожен — его поток не трогается', () => {
+  it('the source is destroyed — its stream is not touched', () => {
     const state: ProxyState = { frozen: true, latencyMs: 0 };
     const { from, direction } = setup(state);
     from.destroyed = true;
@@ -208,7 +208,7 @@ describe('ProxyDirection (сокеты-подделки)', () => {
     expect(from.paused).toBe(false);
   });
 
-  describe('задержка по часам, которые двигает сама спека', () => {
+  describe('a delay by clocks the spec itself moves', () => {
     beforeEach(() => {
       jest.useFakeTimers();
     });
@@ -217,7 +217,7 @@ describe('ProxyDirection (сокеты-подделки)', () => {
       jest.useRealTimers();
     });
 
-    it('кусок уходит ровно по истечении задержки, FIN — после него; уменьшение задержки отпускает сразу', () => {
+    it('a chunk goes out exactly when the delay expires, FIN after it; reducing the delay releases right away', () => {
       const state: ProxyState = { frozen: false, latencyMs: 100 };
       const { from, to, direction } = setup(state);
       from.emit('data', Buffer.from('a'));
@@ -234,7 +234,7 @@ describe('ProxyDirection (сокеты-подделки)', () => {
       expect(to.calls).toEqual(['write:a', 'end']);
     });
 
-    it('часы ушли вперёд, пока очередь стояла под заморозкой, — после разморозки всё сразу, по порядку', () => {
+    it('the clock moved ahead while the queue waited under a freeze — after the thaw everything at once, in order', () => {
       const state: ProxyState = { frozen: true, latencyMs: 100 };
       const { from, to, direction } = setup(state);
       from.emit('data', Buffer.from('1'));

@@ -1,9 +1,9 @@
 import type { StdioOptions } from 'node:child_process';
 
 /**
- * Настройки запуска. stdio по умолчанию — `ignore`: невычитанная труба
- * остановила бы пишущего. `killLimit` — потолок поштучных SIGKILL в
- * `close()` (по умолчанию 64): больше — отказ без сигналов.
+ * Launch options. stdio defaults to `ignore`: an unread pipe
+ * would stop the writer. `killLimit` is the ceiling of one-by-one SIGKILLs in
+ * `close()` (64 by default): more — a refusal without signals.
  */
 export interface SpawnBehindShellOptions {
   readonly cwd?: string;

@@ -1,9 +1,9 @@
 import { runInContainer } from '../testing/run-in-container';
 
 /**
- * Таблица процессов Linux (`/proc`, без `ps`) — в контейнере glibc. Node —
- * PID 1 без init: сирота переходит к нему и после SIGKILL остаётся зомби
- * (её никто не подбирает) — `orphansOf` зомби не считает.
+ * The Linux process table (`/proc`, without `ps`) — in a glibc container. Node is
+ * PID 1 without init: an orphan passes to it and stays a zombie after SIGKILL
+ * (nobody reaps it) — `orphansOf` does not count zombies.
  */
 const SCRIPT = `
 const { spawnBehindShell, waitForLine, processInfoOf } = require('/pkg/dist/process/index.js');
@@ -28,8 +28,8 @@ const { spawnBehindShell, waitForLine, processInfoOf } = require('/pkg/dist/proc
 })().catch((error) => { console.log(JSON.stringify({ crashed: String(error) })); });
 `;
 
-describe('сироты на Linux (/proc) в контейнере', () => {
-  it('команда за оболочкой переживает SIGTERM оболочке и находится; после SIGKILL зомби не считается', async () => {
+describe('orphans on Linux (/proc) in a container', () => {
+  it('a command behind a shell survives SIGTERM to the shell and is found; after SIGKILL a zombie is not counted', async () => {
     expect(await runInContainer(SCRIPT)).toEqual({
       parentWasShell: true,
       exit: { code: null, signal: 'SIGTERM' },

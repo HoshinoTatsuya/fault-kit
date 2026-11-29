@@ -9,28 +9,28 @@ import { ProxyDirection } from './proxy-direction';
 import type { ProxyState } from './proxy-state.type';
 
 /**
- * TCP-прокси с управляемыми отказами — для спек, проверяющих поведение
- * клиента, когда сеть ведёт себя не как «работает» или «оборвалась»:
+ * A TCP proxy with controlled failures — for specs that check client behaviour
+ * when the network behaves neither as "works" nor as "broke":
  *
- * - `freeze()` — ничего не идёт ни в одну сторону: ни байты, ни FIN, ни RST,
- *   ни новое подключение к цели, сокеты клиентов открыты. Так выглядит потеря
- *   пакетов, зависший узел, чёрная дыра маршрута: команда уходит и не получает
- *   ни ответа, ни ошибки. `thaw()` отпускает накопленное в исходном порядке;
- * - `drop()` — оборвать текущие соединения (RST или FIN), новые принимаются;
- * - `latency(ms)` — задержка каждого события в обе стороны (и закрытия тоже),
- *   порядок сохраняется;
- * - `blackholeNew()` — новые соединения принимаются и не обслуживаются: TCP
- *   установлен, ответа протокола нет никогда.
+ * - `freeze()` — nothing goes in either direction: no bytes, no FIN, no RST,
+ *   no new connection to the target, client sockets stay open. This is what packet loss,
+ *   a hung node, a routing black hole look like: a command goes out and gets
+ *   neither a reply nor an error. `thaw()` releases what accumulated, in the original order;
+ * - `drop()` — break the current connections (RST or FIN), new ones are accepted;
+ * - `latency(ms)` — a delay of each event in both directions (closing too),
+ *   the order is kept;
+ * - `blackholeNew()` — new connections are accepted and not served: TCP is
+ *   established, there is never a protocol reply.
  *
- * Чем НЕ является. Замороженный прокси — процесс на этой же машине: ядро
- * подтверждает (ACK) отправленное клиентом, поэтому TCP keepalive и
- * ретрансмиссии клиента заморозку не обнаружат, в отличие от настоящей
- * потери пакетов. Спека «keepalive обнаружит мёртвый узел» на этом прокси
- * краснеет на исправном клиенте. `blackholeNew()` не теряет SYN: соединение
- * устанавливается, таймаут TCP-подключения клиента не проверяется — только
- * ожидание первого ответа протокола. Байты, уже отданные ядру до `freeze()`
- * (буферы сокетов, на loopback — сотни КБ), до получателя дойдут: прокси
- * останавливает только то, что ещё не отдал.
+ * What it is NOT. A frozen proxy is a process on the same machine: the kernel
+ * acknowledges (ACK) what the client sent, so TCP keepalive and
+ * client retransmissions do not detect the freeze, unlike real
+ * packet loss. A spec "keepalive detects a dead node" on this proxy
+ * goes red on a correct client. `blackholeNew()` does not lose the SYN: the connection
+ * is established, the client's TCP connect timeout is not checked — only
+ * the wait for the first protocol reply. Bytes already handed to the kernel before `freeze()`
+ * (socket buffers, on loopback hundreds of KB) do reach the recipient: the proxy
+ * stops only what it has not handed over yet.
  */
 export class FaultProxy implements AsyncDisposable {
   private readonly _state: ProxyState = { frozen: false, latencyMs: 0 };
@@ -50,19 +50,19 @@ export class FaultProxy implements AsyncDisposable {
     private readonly _server: Server,
   ) {}
 
-  /** Запустить прокси к `host:port`; слушает `listenHost:listenPort` (по умолчанию свободный порт 127.0.0.1). */
+  /** Start a proxy to `host:port`; it listens on `listenHost:listenPort` (a free 127.0.0.1 port by default). */
   public static async start(options: FaultProxyOptions): Promise<FaultProxy> {
-    // allowHalfOpen: FIN клиента — событие его направления, а не закрытие пары;
-    // pauseOnConnect: байты клиента ждут в ядре, пока прокси не решил, куда их нести.
+    // allowHalfOpen: the client's FIN is an event of its direction, not a close of the pair;
+    // pauseOnConnect: the client's bytes wait in the kernel until the proxy has decided where to carry them.
     if (typeof options.host !== 'string' || options.host === '') {
-      throw new TypeError('адрес цели — непустая строка');
+      throw new TypeError('the target address must be a non-empty string');
     }
     for (const [name, value, min] of [
       ['port', options.port, 1],
       ['listenPort', options.listenPort ?? 0, 0],
     ] as const) {
       if (!Number.isSafeInteger(value) || value < min || value > 65_535) {
-        throw new RangeError(`${name} — целое ${min}..65535, получено ${valueText(value)}`);
+        throw new RangeError(`${name} must be an integer ${min}..65535, got ${valueText(value)}`);
       }
     }
     const server = createServer({ allowHalfOpen: true, pauseOnConnect: true });
@@ -78,7 +78,7 @@ export class FaultProxy implements AsyncDisposable {
     return proxy;
   }
 
-  /** Адрес, на котором слушает прокси. */
+  /** The address the proxy listens on. */
   public get host(): string {
     return this._address().address;
   }
@@ -88,19 +88,19 @@ export class FaultProxy implements AsyncDisposable {
   }
 
   /**
-   * Перестать передавать в обе стороны: данные, FIN и RST стоят в очередях,
-   * соединения, принятые под заморозкой, не подключаются к цели. Сокеты
-   * клиентов остаются открытыми.
+   * Stop transmitting in both directions: data, FIN and RST wait in queues,
+   * connections accepted under the freeze are not connected to the target. Client sockets
+   * stay open.
    */
   public freeze(): void {
     this._state.frozen = true;
-    // Источники — на паузу сразу, а не со следующим куском: в замёрзшей сети отправитель упирается в окно TCP.
+    // Sources are paused right away, not with the next chunk: in a frozen network the sender hits the TCP window.
     for (const direction of this._directions.keys()) {
       direction.pump();
     }
   }
 
-  /** Возобновить передачу: накопленное за заморозку уходит в исходном порядке, ждавшие подключаются к цели. */
+  /** Resume transmission: what accumulated during the freeze goes out in the original order, the waiting ones connect to the target. */
   public thaw(): void {
     this._state.frozen = false;
     for (const client of this._waiting) {
@@ -113,16 +113,16 @@ export class FaultProxy implements AsyncDisposable {
   }
 
   /**
-   * Оборвать все текущие соединения (и клиентские, и к цели); новые
-   * принимаются как обычно. `reset` — RST; `close` — FIN: непрочитанное
-   * прокси вычитывается и выбрасывается (закрытие сокета с непрочитанными
-   * байтами ядро превращает в RST), сокет закрывается, когда закроется
-   * сторона-собеседник. Очереди не передаются. Возвращает, сколько клиентских
-   * соединений оборвано.
+   * Break all current connections (both client ones and those to the target); new ones
+   * are accepted as usual. `reset` — RST; `close` — FIN: what the proxy has not read
+   * is read out and discarded (the kernel turns closing a socket with unread
+   * bytes into RST), the socket is closed when the peer side
+   * closes. Queues are not transmitted. Returns how many client
+   * connections were broken.
    */
   public drop(mode: DropMode = DROP_MODE.reset): number {
     if (mode !== DROP_MODE.reset && mode !== DROP_MODE.close) {
-      throw new RangeError(`неизвестный способ обрыва: ${valueText(mode)}`);
+      throw new RangeError(`unknown break mode: ${valueText(mode)}`);
     }
     const dropped = this._clients.size;
     for (const direction of this._directions.keys()) {
@@ -148,14 +148,14 @@ export class FaultProxy implements AsyncDisposable {
   }
 
   /**
-   * Задержка каждого события в обе стороны, мс; 0 — без задержки. Действует и
-   * на уже накопленное. Не больше 2³¹−1 мс: больше `setTimeout` молча ставит
-   * 1 мс и перезаводил бы таймер без конца; «никогда» — это `freeze()`.
+   * A delay of each event in both directions, ms; 0 — no delay. It applies to
+   * what has already accumulated too. No more than 2³¹−1 ms: above that `setTimeout` silently sets
+   * 1 ms and would re-arm the timer endlessly; "never" is `freeze()`.
    */
   public latency(ms: number): void {
     if (!Number.isFinite(ms) || ms < 0 || ms > TIMER_CEILING_MS) {
       throw new RangeError(
-        `задержка — число мс от 0 до ${TIMER_CEILING_MS} (потолок таймера Node; «никогда» — freeze()), получено ${valueText(ms)}`,
+        `the delay must be a number of ms from 0 to ${TIMER_CEILING_MS} (the Node timer ceiling; "never" is freeze()), got ${valueText(ms)}`,
       );
     }
     this._state.latencyMs = ms;
@@ -165,15 +165,15 @@ export class FaultProxy implements AsyncDisposable {
   }
 
   /**
-   * Новые соединения принимать и не обслуживать (`false` — снова обслуживать).
-   * «Новые» — принятые прокси ПОСЛЕ вызова: клиент видит 'connect' раньше,
-   * чем прокси принял соединение, так что только что открытое клиентом
-   * соединение тоже может оказаться поглощённым. Уже поглощённые остаются
-   * поглощёнными до `drop()` или `close()`.
+   * Accept new connections and do not serve them (`false` — serve again).
+   * "New" means accepted by the proxy AFTER the call: the client sees 'connect' before
+   * the proxy has accepted the connection, so a connection the client has just opened
+   * may also turn out to be swallowed. Already swallowed ones stay
+   * swallowed until `drop()` or `close()`.
    */
   public blackholeNew(enabled = true): void {
     if (typeof enabled !== 'boolean') {
-      throw new TypeError(`blackholeNew — true или false, получено ${valueText(enabled)}`);
+      throw new TypeError(`blackholeNew must be true or false, got ${valueText(enabled)}`);
     }
     this._blackhole = enabled;
   }
@@ -199,7 +199,7 @@ export class FaultProxy implements AsyncDisposable {
     });
   }
 
-  /** Перестать слушать, закрыть все соединения и таймеры; разрешается, когда закрыто всё. */
+  /** Stop listening, close all connections and timers; resolves when everything is closed. */
   public close(): Promise<void> {
     this._closing ??= (async () => {
       const listening = new Promise<void>((resolve) => this._server.close(() => resolve()));
@@ -232,7 +232,7 @@ export class FaultProxy implements AsyncDisposable {
       return;
     }
     if (this._state.frozen) {
-      // В замёрзшей сети SYN до цели не дошёл бы: подключение — после thaw().
+      // In a frozen network the SYN would not reach the target: connecting happens after thaw().
       this._waiting.add(client);
       return;
     }
@@ -252,8 +252,8 @@ export class FaultProxy implements AsyncDisposable {
     this._directions.set(toClient, 'toClient');
     toUpstream.pump();
     toClient.pump();
-    // Сторона закрылась целиком — у второй больше нет собеседника: закрыть её, когда ей доставлено всё,
-    // что для неё стояло в очереди (иначе соединение к цели висело бы, пока цель сама не закроет).
+    // A side closed entirely — the other one has no peer any more: close it once everything
+    // queued for it has been delivered (otherwise the connection to the target would hang until the target closes it itself).
     const closeWhenDelivered = (socket: Socket, direction: ProxyDirection) => () =>
       direction.afterFinal(() => {
         if (!socket.destroyed) {
@@ -288,7 +288,7 @@ export class FaultProxy implements AsyncDisposable {
   private _address(): { address: string; port: number } {
     const address = this._server.address();
     if (address === null || typeof address === 'string') {
-      throw new Error('прокси не слушает TCP-порт');
+      throw new Error('the proxy is not listening on a TCP port');
     }
     return address;
   }

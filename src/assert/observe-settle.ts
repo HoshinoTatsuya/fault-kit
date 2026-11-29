@@ -1,13 +1,13 @@
 import type { SettleState } from './settle-state.type';
 
 /**
- * Наблюдатель исхода работы. Подписывается сразу, поэтому отказ работы,
- * случившийся позже, не становится «необработанным»: его увидит тот, кто
- * спросит `state()`, или тот, кто сам ждёт работу.
+ * An observer of the work's outcome. It subscribes right away, so a refusal of the work
+ * that happens later does not become "unhandled": it will be seen by whoever
+ * asks `state()`, or by whoever waits for the work themselves.
  *
- * Принимает уже обещание, а не thenable: `Promise.resolve(thenable)` зовёт
- * его `then` — ленивый построитель запроса выполнил бы запрос на каждый
- * такой вызов. Преобразует вызывающий, ровно один раз (`asPromise`).
+ * It takes an already made promise, not a thenable: `Promise.resolve(thenable)` calls
+ * its `then` — a lazy query builder would run the query on every
+ * such call. The caller converts, exactly once (`asPromise`).
  */
 export const observeSettle = <T>(work: Promise<T>): { state(): SettleState<T> } => {
   let state: SettleState<T> = { kind: 'pending' };

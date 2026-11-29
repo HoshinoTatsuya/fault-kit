@@ -1,13 +1,13 @@
 import { connect, type Socket } from 'node:net';
 
 /**
- * Клиент TCP с журналом событий: всё, что с ним случилось (`error:<код>`,
- * `end`, `close`), видно утверждению. Данные копятся БАЙТАМИ (`bytes()`;
- * `received()` — они же строкой UTF-8): бинарный протокол не искажается, а
- * `receive(n)` ждёт n БАЙТ, не символов. Соединение закрылось раньше, чем
- * пришло n байт, — отказ с тем, что пришло (а не вечное ожидание). Отказ
- * подключения — отказ создания клиента. `allowHalfOpen` — клиент, который
- * после FIN собеседника сам не закрывается.
+ * A TCP client with an event log: everything that happened to it (`error:<code>`,
+ * `end`, `close`) is visible to an assertion. Data is accumulated as BYTES (`bytes()`;
+ * `received()` — the same as a UTF-8 string): a binary protocol is not corrupted, and
+ * `receive(n)` waits for n BYTES, not characters. If the connection closed before
+ * n bytes arrived — a refusal with what arrived (not an eternal wait). A connection
+ * failure is a refusal to create the client. `allowHalfOpen` — a client that
+ * does not close itself after the peer's FIN.
  */
 export const loggedClient = async (
   port: number,
@@ -32,7 +32,7 @@ export const loggedClient = async (
         return false;
       }
       if (finished) {
-        waiter.reject(new Error(`соединение закрыто: пришло ${data.length} байт из ${waiter.bytes}`));
+        waiter.reject(new Error(`the connection is closed: ${data.length} bytes of ${waiter.bytes} arrived`));
         return false;
       }
       return true;
@@ -55,7 +55,7 @@ export const loggedClient = async (
   await new Promise<void>((resolve, reject) => {
     socket.once('connect', () => resolve());
     socket.once('close', () =>
-      reject(new Error(`подключение к 127.0.0.1:${port} не удалось: ${events.join(', ')}`)),
+      reject(new Error(`connecting to 127.0.0.1:${port} failed: ${events.join(', ')}`)),
     );
   });
   return {

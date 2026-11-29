@@ -3,25 +3,25 @@ import type { HorizonReport } from './horizon-report.type';
 import type { Queryable } from './queryable.type';
 
 /**
- * Насколько отстал горизонт VACUUM текущей базы и кто его держит: КЛИЕНТСКИЕ
- * соединения этой базы со снимком или номером транзакции, подготовленные
- * транзакции, слоты репликации. Соединение самого запроса не считается (у
- * него снимок этого же запроса). Для утверждений «держатель действительно
- * держит» и «после release горизонт свободен» — без замера распухания.
+ * How far the VACUUM horizon of the current database has fallen behind and who holds it: CLIENT
+ * connections of this database with a snapshot or a transaction id, prepared
+ * transactions, replication slots. The connection of the query itself is not counted (it
+ * has the snapshot of this very query). For the assertions "the holder really
+ * holds" and "after release the horizon is free" — without measuring bloat.
  *
- * Фоновые процессы сервера (autovacuum, параллельные воркеры, walsender)
- * горизонт тоже держат, но сами по себе и в случайный момент: утверждение
- * `{ age: 0, holders: [] }` флакало бы на каждом проходе autovacuum. Поэтому
- * по умолчанию они не считаются; `includeBackground: true` — считать и их
- * (`backendType` у держателя покажет, кто это).
+ * Server background processes (autovacuum, parallel workers, walsender)
+ * hold the horizon too, but by themselves and at a random moment: the assertion
+ * `{ age: 0, holders: [] }` would flake on every autovacuum pass. That is why
+ * by default they are not counted; `includeBackground: true` — count them too
+ * (`backendType` of the holder shows who it is).
  *
- * Роль без `pg_read_all_stats` видит чужие соединения без типа и состояния
- * (`backend_type`, `state` пусты), но `backend_xmin` видит. Такие соединения
- * с ролью считаются держателями с `hidden: true`: отбросить их значило бы
- * сказать «горизонт свободен», когда его держит соединение чужой роли.
- * Скрытые процессы репликации (pid из `pg_stat_replication`) и процессы без
- * роли — фоновые, как и видимые. Скрытый держатель может оказаться и
- * параллельным воркером чужой роли: точный тип — под ролью с
+ * A role without `pg_read_all_stats` sees other connections without a type and a state
+ * (`backend_type`, `state` are empty), but it does see `backend_xmin`. Such connections
+ * with a role count as holders with `hidden: true`: dropping them would mean
+ * saying "the horizon is free" while a connection of another role holds it.
+ * Hidden replication processes (pids from `pg_stat_replication`) and processes without
+ * a role are background ones, as are visible ones. A hidden holder may also turn out to be
+ * a parallel worker of another role: the exact type is visible under a role with
  * `pg_read_all_stats`.
  */
 export const horizonAge = async (

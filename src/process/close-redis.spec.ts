@@ -3,18 +3,18 @@ import { Redis } from 'ioredis';
 import { closeRedis } from '../testing/close-redis';
 
 /**
- * Помощник спек `closeRedis` на клиентах, которые никогда не станут 'ready'.
- * Без сервера: контейнер спек процессов идёт без сети (`--network none`),
- * порт 1 на 127.0.0.1 отвечает отказом. Здесь, а не рядом с помощником:
- * спеки с реальными таймерами переподключения — в одноразовом контейнере.
+ * The spec helper `closeRedis` on clients that will never become 'ready'.
+ * Without a server: the process spec container runs without a network (`--network none`),
+ * port 1 on 127.0.0.1 answers with a refusal. Here, not next to the helper:
+ * specs with real reconnect timers run in a throwaway container.
  */
 const settleOrHang = async (pending: Promise<void>, ms: number): Promise<string> => {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
-      pending.then(() => 'закрыт'),
+      pending.then(() => 'closed'),
       new Promise<string>((resolve) => {
-        timer = setTimeout(() => resolve('висит'), ms);
+        timer = setTimeout(() => resolve('hangs'), ms);
       }),
     ]);
   } finally {
@@ -22,15 +22,15 @@ const settleOrHang = async (pending: Promise<void>, ms: number): Promise<string>
   }
 };
 
-describe('closeRedis: клиент, который не станет ready', () => {
-  it('lazyConnect без единой команды (status wait) — закрыт сразу, а не ждёт ready', async () => {
+describe('closeRedis: a client that will not become ready', () => {
+  it('lazyConnect without a single command (status wait) — closed right away instead of waiting for ready', async () => {
     const client = new Redis({ host: '127.0.0.1', port: 1, lazyConnect: true });
     expect(client.status).toBe('wait');
-    expect(await settleOrHang(closeRedis(client), 3_000)).toBe('закрыт');
+    expect(await settleOrHang(closeRedis(client), 3_000)).toBe('closed');
     expect(client.status).toBe('end');
   });
 
-  it('переподключается к недоступному серверу — закрыт по потолку ожидания, попыток после закрытия нет', async () => {
+  it('reconnects to an unavailable server — closed by the wait ceiling, no attempts after the close', async () => {
     let attempts = 0;
     const client = new Redis({
       host: '127.0.0.1',
@@ -42,7 +42,7 @@ describe('closeRedis: клиент, который не станет ready', () 
     client.on('connecting', () => {
       attempts += 1;
     });
-    expect(await settleOrHang(closeRedis(client), 10_000)).toBe('закрыт');
+    expect(await settleOrHang(closeRedis(client), 10_000)).toBe('closed');
     const after = attempts;
     await new Promise((resolve) => setTimeout(resolve, 200));
     expect(attempts).toBe(after);

@@ -4,14 +4,14 @@ import { dnsRecordHeader } from './dns-record-header';
 import { dnsSoaRecord } from './dns-soa-record';
 
 /**
- * Ответ на запрос: заголовок с тем же id и флагом RD запроса, вопрос как
- * есть, записи — указателем на имя вопроса (0xC00C). TTL — секунды.
+ * An answer to a query: a header with the same id and the RD flag of the query, the question as
+ * is, records — with a pointer to the question name (0xC00C). TTL is in seconds.
  *
- * Отрицательный ответ (NXDOMAIN или NOERROR без записей) несёт SOA в секции
- * полномочий (RFC 2308): по её полю minimum резолвер кэширует отказ, а
- * строгие резолверы без неё отказ не принимают. Владелец SOA — имя вопроса,
- * minimum — тот же TTL. `truncated` — бит TC без записей: ответ не влез в
- * UDP, клиент повторит запрос по TCP.
+ * A negative answer (NXDOMAIN or NOERROR without records) carries an SOA in the authority
+ * section (RFC 2308): by its minimum field the resolver caches the refusal, and
+ * strict resolvers do not accept a refusal without it. The SOA owner is the question name,
+ * minimum is the same TTL. `truncated` — the TC bit without records: the answer did not fit into
+ * UDP, the client retries the query over TCP.
  */
 export const buildDnsResponse = (
   query: DnsQuery,
@@ -31,7 +31,7 @@ export const buildDnsResponse = (
   const authority = negative ? [dnsSoaRecord(ttlSeconds)] : [];
   const header = Buffer.alloc(12);
   header.writeUInt16BE(query.id, 0);
-  // QR=1, opcode запроса, AA=1, TC, RD как в запросе, RA=1, код ответа.
+  // QR=1, the query opcode, AA=1, TC, RD as in the query, RA=1, the response code.
   header.writeUInt16BE(
     0x8000 |
       (query.flags & 0x7800) |
@@ -42,7 +42,7 @@ export const buildDnsResponse = (
       rcode,
     2,
   );
-  // Вопрос повторяется как есть: один (первый) или ни одного (запрос без вопроса).
+  // The question is repeated as is: one (the first) or none (a query without a question).
   header.writeUInt16BE(query.question.length > 0 ? 1 : 0, 4);
   header.writeUInt16BE(records.length, 6);
   header.writeUInt16BE(authority.length, 8);

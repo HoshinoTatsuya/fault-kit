@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises';
 import type { ProcessInfo } from './process-info.type';
 
 /**
- * Один процесс из `/proc/<pid>`: `undefined` — процесса уже нет (ENOENT, ESRCH)
- * или его не видно (EACCES, EPERM при `hidepid`). Любая другая ошибка
- * (EMFILE, EIO…) — отказ, а не пропуск.
+ * One process from `/proc/<pid>`: `undefined` — the process is already gone (ENOENT, ESRCH)
+ * or it is not visible (EACCES, EPERM with `hidepid`). Any other error
+ * (EMFILE, EIO…) is a refusal, not a skip.
  */
 export const readProcEntry = async (name: string): Promise<ProcessInfo | undefined> => {
   const tolerate = <T>(error: unknown, fallback: T): T => {
@@ -20,7 +20,7 @@ export const readProcEntry = async (name: string): Promise<ProcessInfo | undefin
   if (stat === undefined) {
     return undefined;
   }
-  // Имя команды — в скобках и может содержать пробелы и скобки: поля — после ПОСЛЕДНЕЙ «)».
+  // The command name is in parentheses and may contain spaces and parentheses: the fields come after the LAST ")".
   const close = stat.lastIndexOf(')');
   const comm = stat.slice(stat.indexOf('(') + 1, close);
   const fields = stat

@@ -11,7 +11,7 @@ import { idleInTransaction } from './idle-in-transaction';
 import { LOCK_MODE } from './lock-mode.constant';
 import { terminateBackends } from './terminate-backends';
 
-describe('держатели: имя, изоляция, потолки, область блокировки', () => {
+describe('holders: name, isolation, ceilings, lock scope', () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;
   let admin: Client;
 
@@ -45,7 +45,7 @@ describe('держатели: имя, изоляция, потолки, обла
     return url.toString();
   };
 
-  it('application_name из строки подключения: держатель сообщает то, что видит сервер, и снимается по нему', async () => {
+  it('application_name from the connection string: the holder reports what the server sees and is terminated by it', async () => {
     const held = await holdSnapshot(withParam('from-url'));
     try {
       expect({ reported: held.applicationName, server: await serverName(held.pid) }).toEqual({
@@ -58,7 +58,7 @@ describe('держатели: имя, изоляция, потолки, обла
     }
   });
 
-  it('явное имя побеждает строку подключения — и на сервере тоже', async () => {
+  it('an explicit name wins over the connection string — on the server too', async () => {
     await using held = await holdSnapshot(withParam('from-url'), { applicationName: 'explicit' });
     expect({ reported: held.applicationName, server: await serverName(held.pid) }).toEqual({
       reported: 'explicit',
@@ -66,7 +66,7 @@ describe('держатели: имя, изоляция, потолки, обла
     });
   });
 
-  it('ClientConfig с application_name и строкой с другим именем — сообщается то, что выбрал сервер', async () => {
+  it('ClientConfig with application_name and a string with another name — what the server chose is reported', async () => {
     await using held = await holdSnapshot({
       connectionString: withParam('from-url'),
       application_name: 'cfg',
@@ -74,7 +74,7 @@ describe('держатели: имя, изоляция, потолки, обла
     expect(held.applicationName).toBe(await serverName(held.pid));
   });
 
-  it('pid и имя читаются ВНУТРИ транзакции держателя, последним запросом', async () => {
+  it("the pid and the name are read INSIDE the holder's transaction, by the last query", async () => {
     await using held = await holdLock(db.url, 'parted', LOCK_MODE.accessShare);
     const { rows } = await admin.query<{ query: string; open: boolean }>(
       'SELECT query, xact_start IS NOT NULL AS open FROM pg_stat_activity WHERE pid = $1',
@@ -90,7 +90,7 @@ describe('держатели: имя, изоляция, потолки, обла
   });
 
   it.each(['repeatable read', 'serializable'])(
-    'idleInTransaction и holdLock при default_transaction_isolation=%s горизонт не держат',
+    'idleInTransaction and holdLock with default_transaction_isolation=%s do not hold the horizon',
     async (isolation) => {
       const connection = {
         connectionString: db.url,
@@ -108,7 +108,7 @@ describe('держатели: имя, изоляция, потолки, обла
     },
   );
 
-  it('holdLock по секционированной таблице блокирует и секции; only — только саму таблицу', async () => {
+  it('holdLock on a partitioned table locks the partitions too; only — only the table itself', async () => {
     const locked = async (only: boolean): Promise<string[]> => {
       await using held = await holdLock(db.url, 'parted', LOCK_MODE.share, { only });
       const { rows } = await admin.query<{ rel: string }>(
@@ -127,20 +127,22 @@ describe('держатели: имя, изоляция, потолки, обла
     expect(rows).toEqual([{ rel: 'parted' }]);
   });
 
-  it('настройки блокировки у держателей без блокировки — отказ, а не молчаливое игнорирование', async () => {
+  it('lock options on holders without a lock — a refusal, not silent ignoring', async () => {
     await expect(holdSnapshot(db.url, { lockTimeoutMs: 100 } as never)).rejects.toThrow(
-      'lockTimeoutMs не действует на holdSnapshot',
+      'lockTimeoutMs has no effect on holdSnapshot',
     );
     await expect(idleInTransaction(db.url, { only: true } as never)).rejects.toThrow(
-      'only не действует на idleInTransaction',
+      'only has no effect on idleInTransaction',
     );
   });
 
-  it('потолки: timeoutMs — целое положительное; lockTimeoutMs обязан быть меньше timeoutMs', async () => {
-    await expect(holdSnapshot(db.url, { timeoutMs: 0 })).rejects.toThrow('timeoutMs — целое от 1 до');
+  it('ceilings: timeoutMs is a positive integer; lockTimeoutMs must be less than timeoutMs', async () => {
+    await expect(holdSnapshot(db.url, { timeoutMs: 0 })).rejects.toThrow(
+      'timeoutMs must be an integer from 1 to',
+    );
     await expect(
       holdLock(db.url, 'parted', LOCK_MODE.share, { lockTimeoutMs: 500, timeoutMs: 500 }),
-    ).rejects.toThrow('lockTimeoutMs (500) не меньше timeoutMs (500)');
+    ).rejects.toThrow('lockTimeoutMs (500) is not less than timeoutMs (500)');
     await using unlimitedLock = await holdLock(db.url, 'parted', LOCK_MODE.share, {
       lockTimeoutMs: 0,
       timeoutMs: 500,
@@ -148,39 +150,39 @@ describe('держатели: имя, изоляция, потолки, обла
     expect(unlimitedLock.pid).toBeGreaterThan(0);
   });
 
-  it('timeoutMs больше потолка таймера Node (2³¹−1) — отказ до подключения, а не «не открылся» через 1 мс', async () => {
+  it('timeoutMs above the Node timer ceiling (2³¹−1) — a refusal before connecting, not "did not open" after 1 ms', async () => {
     for (const open of [
       () => holdSnapshot(db.url, { timeoutMs: 2 ** 31 }),
       () => idleInTransaction(db.url, { timeoutMs: 2 ** 31 }),
       () => holdLock(db.url, 'parted', LOCK_MODE.share, { timeoutMs: 2 ** 31 }),
       () => holdWriter(db.url, 'parted', { timeoutMs: 2 ** 31 }),
     ]) {
-      await expect(open()).rejects.toThrow('timeoutMs — целое от 1 до 2147483647 мс');
+      await expect(open()).rejects.toThrow('timeoutMs must be an integer from 1 to 2147483647 ms');
     }
     await using longest = await holdSnapshot(db.url, { timeoutMs: 2 ** 31 - 1 });
     expect(longest.pid).toBeGreaterThan(0);
   });
 
-  it('timeoutMs меньше 5000 без lockTimeoutMs: умолчание блокировки выводится из него, а не RangeError', async () => {
+  it('timeoutMs less than 5000 without lockTimeoutMs: the lock default is derived from it, not a RangeError', async () => {
     await admin.query(
       'CREATE TABLE IF NOT EXISTS cfg_a (id int); CREATE TABLE IF NOT EXISTS cfg_b (id int); CREATE TABLE IF NOT EXISTS cfg_c (id int)',
     );
     await using lock = await holdLock(db.url, 'cfg_a', LOCK_MODE.share, { timeoutMs: 3000 });
     await using writer = await holdWriter(db.url, 'cfg_b', { timeoutMs: 5000 });
     expect([lock.pid, writer.pid].every((pid) => pid > 0)).toBe(true);
-    // Умолчание — половина потолка: чужую блокировку держатель ждёт 1500 мс и отказывает по lock_timeout (55P03),
-    // а не по своему потолку 3000 мс.
+    // The default is half the ceiling: the holder waits 1500 ms for a foreign lock and refuses by lock_timeout (55P03),
+    // not by its own ceiling of 3000 ms.
     await using exclusive = await holdLock(db.url, 'cfg_c', LOCK_MODE.accessExclusive);
     const baseline = await settledResources();
     await expect(holdLock(db.url, 'cfg_c', LOCK_MODE.share, { timeoutMs: 3000 })).rejects.toMatchObject({
       code: '55P03',
     });
-    // Отказ сервера при открытии: соединение держателя закрыто, его потолок снят — ресурсы как до вызова.
+    // A server refusal on opening: the holder's connection is closed, its ceiling is cleared — the resources are as before the call.
     expect(await settledResources()).toEqual(baseline);
     expect(exclusive.pid).toBeGreaterThan(0);
   });
 
-  it('открытие через поглощающий прокси: отказ по timeoutMs, без висящих ресурсов', async () => {
+  it('opening through a swallowing proxy: a refusal by timeoutMs, without hanging resources', async () => {
     const target = new URL(db.url);
     const baseline = await settledResources();
     const proxy = await FaultProxy.start({ host: target.hostname, port: Number(target.port || 5432) });
@@ -189,19 +191,19 @@ describe('держатели: имя, изоляция, потолки, обла
     url.hostname = proxy.host;
     url.port = String(proxy.port);
     await expect(holdSnapshot(url.toString(), { timeoutMs: 300 })).rejects.toThrow(
-      'держатель не открылся за 300 мс',
+      'the holder did not open within 300 ms',
     );
     await proxy.close();
     expect(await settledResources()).toEqual(baseline);
   });
 
   /**
-   * Потолок открытия — один на весь отказ: после него закрытие разорванного
-   * соединения не должно ждать ещё одного такого же потолка (`client.end()`
-   * на уничтоженном сокете не дождался бы 'end'). Срок сверяется гонкой с
-   * таймером в полтора потолка, а не часами.
+   * The opening ceiling is one for the whole refusal: after it closing the broken
+   * connection must not wait for another ceiling of the same length (`client.end()`
+   * on a destroyed socket would not get 'end'). The deadline is checked by a race with
+   * a timer of one and a half ceilings, not by clocks.
    */
-  it('открытие через поглощающий прокси: отказ раньше полутора потолков, а не через два', async () => {
+  it('opening through a swallowing proxy: a refusal before one and a half ceilings, not after two', async () => {
     const target = new URL(db.url);
     const proxy = await FaultProxy.start({ host: target.hostname, port: Number(target.port || 5432) });
     proxy.blackholeNew();
@@ -212,21 +214,21 @@ describe('держатели: имя, изоляция, потолки, обла
     try {
       const outcome = await Promise.race([
         holdSnapshot(url.toString(), { timeoutMs: 600 }).then(
-          () => 'открылся',
+          () => 'opened',
           (error: Error) => error.message,
         ),
         new Promise<string>((resolve) => {
-          timer = setTimeout(() => resolve('дольше полутора потолков'), 900);
+          timer = setTimeout(() => resolve('longer than one and a half ceilings'), 900);
         }),
       ]);
-      expect(outcome).toBe('держатель не открылся за 600 мс');
+      expect(outcome).toBe('the holder did not open within 600 ms');
     } finally {
       clearTimeout(timer);
       await proxy.close();
     }
   });
 
-  it('release через замёрзший прокси: отказ по timeoutMs (откат не подтверждён), соединение разорвано', async () => {
+  it('release through a frozen proxy: a refusal by timeoutMs (the rollback is not confirmed), the connection is broken', async () => {
     const target = new URL(db.url);
     const proxy = await FaultProxy.start({ host: target.hostname, port: Number(target.port || 5432) });
     try {
@@ -235,9 +237,11 @@ describe('держатели: имя, изоляция, потолки, обла
       url.port = String(proxy.port);
       const held = await holdSnapshot(url.toString(), { timeoutMs: 300 });
       proxy.freeze();
-      await expect(held.release()).rejects.toThrow(`откат держателя ${held.pid} не подтверждён за 300 мс`);
-      // Разрыв по своему потолку — ошибка pg во время release(), но не обрыв сервером.
-      await expect(held.whenLost()).rejects.toThrow('освобождён: обрыва не было');
+      await expect(held.release()).rejects.toThrow(
+        `the rollback of holder ${held.pid} was not confirmed within 300 ms`,
+      );
+      // A break by our own ceiling is a pg error during release(), but not a break by the server.
+      await expect(held.whenLost()).rejects.toThrow('was released: there was no break');
       expect(held.lostWith).toBeUndefined();
       proxy.thaw();
     } finally {
@@ -254,7 +258,7 @@ describe('держатели: имя, изоляция, потолки, обла
     return { proxy, url: url.toString() };
   };
 
-  it('whenLost: закрытие соединения без ошибки сервера (FIN балансировщика) — тоже обрыв', async () => {
+  it('whenLost: closing the connection without a server error (a balancer FIN) is a break too', async () => {
     const { proxy, url } = await viaProxy();
     try {
       const held = await holdSnapshot(url);
@@ -268,15 +272,15 @@ describe('держатели: имя, изоляция, потолки, обла
     }
   });
 
-  it('whenLost после release без обрыва — отказ, а не вечное ожидание; ошибки своего закрытия — не обрыв', async () => {
+  it('whenLost after release without a break — a refusal, not an eternal wait; errors of our own close are not a break', async () => {
     const held = await holdSnapshot(db.url);
     const lost = held.whenLost();
     await held.release();
-    await expect(lost).rejects.toThrow(`держатель ${held.pid} освобождён: обрыва не было`);
+    await expect(lost).rejects.toThrow(`holder ${held.pid} was released: there was no break`);
     expect(held.lostWith).toBeUndefined();
   });
 
-  it('holdWriter отдаёт выданный номер транзакции; держатель без записи — undefined', async () => {
+  it('holdWriter returns the assigned transaction id; a holder without a write — undefined', async () => {
     await using writer = await holdWriter(db.url, 'parted', { only: true });
     await using snapshot = await holdSnapshot(db.url);
     const { rows } = await admin.query<{ xid: string }>(
@@ -290,17 +294,22 @@ describe('держатели: имя, изоляция, потолки, обла
     expect(writer.xid).toMatch(/^\d+$/);
   });
 
-  it('имя таблицы длиннее 63 байт и only не булево — отказ до подключения; настройки null — отказ', async () => {
-    await expect(holdLock(db.url, 'т'.repeat(32), LOCK_MODE.share)).rejects.toThrow('длиннее 63 байт (64)');
-    await expect(holdLock(db.url, 'parted', LOCK_MODE.share, { only: 'yes' as never })).rejects.toThrow(
-      'only — true или false',
+  it('a table name longer than 63 bytes and a non-boolean only are refused before connecting; null options are refused', async () => {
+    // Two-byte letters (Latin small e with acute, U+00E9): 32 of them are 64 bytes.
+    await expect(holdLock(db.url, 'é'.repeat(32), LOCK_MODE.share)).rejects.toThrow(
+      'longer than 63 bytes (64)',
     );
-    await expect(holdSnapshot(db.url, null as never)).rejects.toThrow('настройки holdSnapshot — объект');
+    await expect(holdLock(db.url, 'parted', LOCK_MODE.share, { only: 'yes' as never })).rejects.toThrow(
+      'only must be true or false',
+    );
+    await expect(holdSnapshot(db.url, null as never)).rejects.toThrow(
+      'the holdSnapshot options must be an object',
+    );
     await using unset = await holdSnapshot(db.url, { lockTimeoutMs: undefined } as never);
     expect(unset.pid).toBeGreaterThan(0);
   });
 
-  it('freshDatabase: await using удаляет базу', async () => {
+  it('freshDatabase: await using drops the database', async () => {
     let name = '';
     {
       await using scratch = await freshDatabase();

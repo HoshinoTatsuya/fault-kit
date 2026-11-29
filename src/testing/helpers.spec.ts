@@ -6,7 +6,7 @@ import { pgTarget } from './pg-target';
 import { redisTarget } from './redis-target';
 import { roundTrips } from './round-trips';
 
-/** Помощники спек сами не должны висеть и искажать: на них стоят утверждения всего пакета. */
+/** The spec helpers themselves must not hang or distort: the assertions of the whole package rest on them. */
 const serve = async (
   onSocket: (socket: Socket) => void,
 ): Promise<{ port: number; close(): Promise<void> }> => {
@@ -19,7 +19,7 @@ const serve = async (
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address();
   if (address === null || typeof address === 'string') {
-    throw new Error('нет порта');
+    throw new Error('no port');
   }
   return {
     port: address.port,
@@ -32,18 +32,18 @@ const serve = async (
   };
 };
 
-describe('помощники спек', () => {
-  it('loggedClient: недобор байт и закрытие — отказ с тем, что пришло, а не вечное ожидание', async () => {
+describe('spec helpers', () => {
+  it('loggedClient: missing bytes and a close — a refusal with what arrived, not an eternal wait', async () => {
     const server = await serve((socket) => socket.end('abc'));
     try {
       const client = await loggedClient(server.port);
-      await expect(client.receive(10)).rejects.toThrow('соединение закрыто: пришло 3 байт из 10');
+      await expect(client.receive(10)).rejects.toThrow('the connection is closed: 3 bytes of 10 arrived');
     } finally {
       await server.close();
     }
   });
 
-  it('loggedClient: данные — байты; receive считает байты, а не символы', async () => {
+  it('loggedClient: data is bytes; receive counts bytes, not characters', async () => {
     const payload = Buffer.from([0xff, 0x00, 0xd0, 0xb6]);
     const server = await serve((socket) => socket.write(payload));
     try {
@@ -56,30 +56,30 @@ describe('помощники спек', () => {
     }
   });
 
-  it('loggedClient: отказ подключения — отказ, а не вечное ожидание', async () => {
+  it('loggedClient: a connection failure is a refusal, not an eternal wait', async () => {
     const server = await serve(() => undefined);
     const { port } = server;
     await server.close();
-    await expect(loggedClient(port)).rejects.toThrow(`подключение к 127.0.0.1:${port} не удалось`);
+    await expect(loggedClient(port)).rejects.toThrow(`connecting to 127.0.0.1:${port} failed`);
   });
 
-  it('эхо-сервер: параллельные roundTrip — каждый получает ответ на СВОЙ кадр; закрытие — отказ ждущих', async () => {
+  it('the echo server: parallel roundTrips — each gets the answer to ITS OWN frame; a close — a refusal of the waiters', async () => {
     const echo = await startEchoServer();
     const echoes = await Promise.all(Array.from({ length: 50 }, () => echo.roundTrip()));
     expect(echoes.every((one) => one.received === one.sent)).toBe(true);
     expect(new Set(echoes.map((one) => one.sent)).size).toBe(50);
     const pending = echo.roundTrip();
     await echo.close();
-    await expect(pending).rejects.toThrow('свидетель эхо-сервера закрыт');
-    await expect(echo.roundTrip()).rejects.toThrow('свидетель эхо-сервера закрыт');
+    await expect(pending).rejects.toThrow('the echo server witness is closed');
+    await expect(echo.roundTrip()).rejects.toThrow('the echo server witness is closed');
   });
 
-  it('roundTrips: число — целое не меньше 1', async () => {
-    await expect(roundTrips(0, async () => undefined)).rejects.toThrow('число обращений свидетеля');
+  it('roundTrips: the number is an integer no less than 1', async () => {
+    await expect(roundTrips(0, async () => undefined)).rejects.toThrow('the number of witness calls');
     await expect(roundTrips(1.5, async () => undefined)).rejects.toThrow(RangeError);
   });
 
-  it('адреса тестовых серверов: IPv6 — без скобок, как ждёт net.connect', () => {
+  it('test server addresses: IPv6 — without brackets, as net.connect expects', () => {
     const saved = { pg: process.env.PG_TEST_URL, redis: process.env.REDIS_TEST_URL };
     try {
       process.env.PG_TEST_URL = 'postgres://u:p@[::1]:6543/db';

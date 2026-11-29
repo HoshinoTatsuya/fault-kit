@@ -4,7 +4,7 @@ import { freshDatabase } from '../testing/fresh-database';
 import { holdWriter } from './hold-writer';
 import { horizonAge } from './horizon-age';
 
-describe('holdWriter — открытая пишущая транзакция на настоящем Postgres', () => {
+describe('holdWriter — an open writing transaction on a real Postgres', () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;
   let client: Client;
 
@@ -28,7 +28,7 @@ describe('holdWriter — открытая пишущая транзакция н
     return rows.map((row) => row.valid);
   };
 
-  it('держит ROW EXCLUSIVE на таблице и номер транзакции (горизонт тоже)', async () => {
+  it('holds ROW EXCLUSIVE on the table and a transaction id (the horizon too)', async () => {
     await using writer = await holdWriter(db.url, 'events');
     const { rows } = await client.query(
       "SELECT mode, granted FROM pg_locks WHERE pid = $1 AND relation = 'events'::regclass",
@@ -38,7 +38,7 @@ describe('holdWriter — открытая пишущая транзакция н
     expect((await horizonAge(client)).holders.map((h) => h.id)).toContain(String(writer.pid));
   });
 
-  it('CREATE INDEX CONCURRENTLY под lock_timeout падает (55P03) и оставляет INVALID-индекс; после release — строится', async () => {
+  it('CREATE INDEX CONCURRENTLY under lock_timeout fails (55P03) and leaves an INVALID index; after release — it builds', async () => {
     const writer = await holdWriter(db.url, 'events');
     try {
       await client.query("SET lock_timeout = '300ms'");
@@ -56,7 +56,7 @@ describe('holdWriter — открытая пишущая транзакция н
     expect(await indexValid()).toEqual([true]);
   });
 
-  it('таблица со схемой и кавычкой в имени', async () => {
+  it('a table with a schema and a quote in its name', async () => {
     await client.query('CREATE SCHEMA "odd schema"');
     await client.query('CREATE TABLE "odd schema"."we""ird" (id int)');
     await using writer = await holdWriter(db.url, { schema: 'odd schema', name: 'we"ird' });
@@ -67,7 +67,7 @@ describe('holdWriter — открытая пишущая транзакция н
     expect(rows).toEqual([{ mode: 'RowExclusiveLock' }]);
   });
 
-  it('таблицы нет — отказ при открытии, соединение не утекает', async () => {
+  it('no table — a refusal on opening, the connection does not leak', async () => {
     await expect(holdWriter(db.url, 'missing', { applicationName: 'writer-missing' })).rejects.toMatchObject({
       code: '42P01',
     });

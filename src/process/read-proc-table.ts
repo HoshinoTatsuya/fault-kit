@@ -5,15 +5,15 @@ import type { ProcessInfo } from './process-info.type';
 import { readProcEntry } from './read-proc-entry';
 
 /**
- * Таблица процессов Linux из `/proc`: без `ps`, которого в минимальных образах
- * нет, а busybox-версия не знает нужных колонок.
+ * The Linux process table from `/proc`: without `ps`, which minimal images
+ * lack, and whose busybox version does not know the needed columns.
  *
- * Читается не больше `PROC_READ_CONCURRENCY` процессов одновременно: `Promise.all`
- * по всем pid открывал тысячи файлов разом и упирался в лимит дескрипторов
- * (EMFILE). Пропускается только процесс, который читать нельзя или уже нет
- * (ENOENT, ESRCH — завершился во время чтения; EACCES, EPERM — чужой при
- * `hidepid`). Любая другая ошибка — отказ: молча потерянный процесс — это
- * «сирот нет», когда они есть.
+ * No more than `PROC_READ_CONCURRENCY` processes are read at once: `Promise.all`
+ * over all pids opened thousands of files at once and hit the descriptor limit
+ * (EMFILE). Only a process that cannot be read or is already gone is skipped
+ * (ENOENT, ESRCH — exited during the read; EACCES, EPERM — a foreign one with
+ * `hidepid`). Any other error is a refusal: a silently lost process means
+ * "no orphans" when there are some.
  */
 export const readProcTable = async (): Promise<readonly ProcessInfo[]> => {
   const entries = (await readdir('/proc')).filter((name) => /^\d+$/.test(name));

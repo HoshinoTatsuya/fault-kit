@@ -7,9 +7,9 @@ import * as redisEntry from './redis/index';
 import * as tcpEntry from './tcp/index';
 
 /**
- * Каждое экспортированное значение-объект заморожено глубоко: иначе любая
- * зависимость потребителя переписала бы словарь пакета для всего процесса.
- * Set и Map — нарушение всегда (`Object.freeze` не мешает `add`).
+ * Every exported object value is deeply frozen: otherwise any
+ * dependency of the consumer could rewrite the package vocabulary for the whole process.
+ * Set and Map are always a violation (`Object.freeze` does not prevent `add`).
  */
 const ENTRIES: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
   ['.', rootEntry as Record<string, unknown>],
@@ -29,13 +29,13 @@ const unfrozen = (value: unknown, path: string, seen: Set<unknown>): string[] =>
   return own.concat(...Object.entries(value).map(([key, inner]) => unfrozen(inner, `${path}.${key}`, seen)));
 };
 
-describe('экспортированные значения заморожены', () => {
-  it.each(ENTRIES)('вход %s: словари и массивы — глубоко', (_entry, api) => {
+describe('exported values are frozen', () => {
+  it.each(ENTRIES)('entry point %s: vocabularies and arrays are frozen deeply', (_entry, api) => {
     const values = Object.entries(api).filter(([, value]) => typeof value === 'object' && value !== null);
     expect(values.flatMap(([name, value]) => unfrozen(value, name, new Set()))).toEqual([]);
   });
 
-  it('выборка не выродилась: словари DROP_MODE, DNS_RCODE, DNS_RECORD_TYPE, LOCK_MODE, REDIS_PAUSE_MODE', () => {
+  it('the sample did not degenerate: the vocabularies DROP_MODE, DNS_RCODE, DNS_RECORD_TYPE, LOCK_MODE, REDIS_PAUSE_MODE', () => {
     const objects = ENTRIES.flatMap(([, api]) =>
       Object.entries(api).filter(([, value]) => typeof value === 'object' && value !== null),
     ).map(([name]) => name);
@@ -48,19 +48,19 @@ describe('экспортированные значения заморожены
     ]);
   });
 
-  it('deepFreeze: вложенные объекты и массивы; регулярка с g, Set и Map — отказ', () => {
+  it('deepFreeze: nested objects and arrays; a regex with g, Set and Map are refused', () => {
     const value = { list: ['a', { deep: [1] }], nested: { flag: true } };
     deepFreeze(value);
     expect([value, value.list, value.list[1], value.nested].every((item) => Object.isFrozen(item))).toBe(
       true,
     );
-    expect(() => deepFreeze({ pattern: /x/g })).toThrow('флаг g');
+    expect(() => deepFreeze({ pattern: /x/g })).toThrow('flag g');
     expect(() => deepFreeze({ names: new Set(['a']) })).toThrow('Set');
     expect(() => deepFreeze({ byName: new Map() })).toThrow('Map');
     expect(() => deepFreeze({ pattern: /x/i })).not.toThrow();
   });
 
-  it('deepFreeze: символьные и неперечислимые свойства, функции со свойствами — тоже', () => {
+  it('deepFreeze: symbol and non-enumerable properties, functions with properties — too', () => {
     const tag = Symbol('tag');
     const value: Record<string | symbol, unknown> = { [tag]: { inner: [1] } };
     Object.defineProperty(value, 'hidden', { value: { deep: {} }, enumerable: false });
@@ -82,17 +82,17 @@ describe('экспортированные значения заморожены
     ['Uint8Array', new Uint8Array(2)],
     ['ArrayBuffer', new ArrayBuffer(2)],
     ['DataView', new DataView(new ArrayBuffer(2))],
-  ])('deepFreeze: %s — отказ (заморозка не защищает содержимое)', (name, inner) => {
-    expect(() => deepFreeze({ inner })).toThrow(`${name} в замороженном словаре`);
+  ])('deepFreeze: %s is refused (freezing does not protect the contents)', (name, inner) => {
+    expect(() => deepFreeze({ inner })).toThrow(`${name} in a frozen vocabulary`);
   });
 
-  it('deepFreeze: регулярное выражение без g и y — допустимо (lastIndex не используется)', () => {
+  it('deepFreeze: a regular expression without g and y is allowed (lastIndex is not used)', () => {
     const value = { pattern: /x/i };
     expect(deepFreeze(value).pattern.test('X')).toBe(true);
     expect(deepFreeze(value).pattern.test('X')).toBe(true);
   });
 
-  it('deepFreeze: цикл в словаре не уводит в бесконечную рекурсию; примитивы и null — как есть', () => {
+  it('deepFreeze: a cycle in a vocabulary does not lead to infinite recursion; primitives and null — as is', () => {
     const cyclic: { self?: unknown; list: unknown[] } = { list: [] };
     cyclic.self = cyclic;
     cyclic.list.push(cyclic);

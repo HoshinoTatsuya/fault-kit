@@ -1,16 +1,16 @@
 /**
- * Настоящий объект процесса Node — мимо глобального `process`. jest отдаёт
- * спеке КОПИЮ процесса (`jest-util createProcessObject`, без `_events`) и ту
- * же копию на `require('node:process')`: подписка на её 'exit' или сигнал не
- * сработает никогда — копия не завершается. До jest 30.5 настоящий процесс
- * отдавал `process.getBuiltinModule('node:process')`; jest 30.5 подменил
- * `getBuiltinModule` копии своим реестром, и тот отдаёт ту же копию. Поэтому
- * `process` берётся из основного realm Node: конструктор функций — у
- * встроенной функции Node, которую окружение jest отдаёт как есть (`Buffer`).
- * Вне jest это тот же realm и тот же `process`.
+ * The real Node process object — bypassing the global `process`. jest gives
+ * the spec a COPY of the process (`jest-util createProcessObject`, without `_events`) and the same
+ * copy for `require('node:process')`: a subscription to its 'exit' or a signal never
+ * fires — the copy does not exit. Before jest 30.5 the real process was
+ * returned by `process.getBuiltinModule('node:process')`; jest 30.5 replaced the copy's
+ * `getBuiltinModule` with its own registry, and that one returns the same copy. That is why
+ * `process` is taken from Node's main realm: the function constructor of a
+ * built-in Node function that the jest environment passes as is (`Buffer`).
+ * Outside jest it is the same realm and the same `process`.
  *
- * Фальшивые таймеры (`jest.useFakeTimers()`) подменяют `nextTick` копии, а
- * не настоящего процесса, — поэтому и `nextTick` пакета берётся отсюда.
+ * Fake timers (`jest.useFakeTimers()`) substitute the copy's `nextTick`, not
+ * the real process's — that is why the package's `nextTick` is taken from here as well.
  */
 export const realProcess: NodeJS.Process =
   (new (Buffer.constructor as FunctionConstructor)(

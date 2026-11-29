@@ -10,7 +10,7 @@ import { dnsServerAddress } from './dns-server-address';
 import { FakeDnsServer } from './fake-dns-server';
 import { parseDnsQuery } from './parse-dns-query';
 
-/** Запрос DNS: заголовок (id, RD, один вопрос) и вопрос `name`/`type`/класс IN. */
+/** A DNS query: a header (id, RD, one question) and a question `name`/`type`/class IN. */
 const query = (id: number, name: string, type = 1): Buffer => {
   const labels = name
     .split('.')
@@ -31,7 +31,7 @@ const framed = (message: Buffer): Buffer => {
   return Buffer.concat([prefix, message]);
 };
 
-/** Клиент TCP, собирающий кадры ответов: `frames` — тела ответов по порядку, `prefixes` — их длины из префикса. */
+/** A TCP client collecting answer frames: `frames` — the answer bodies in order, `prefixes` — their lengths from the prefix. */
 const tcpClient = async (port: number) => {
   const socket = connect(port, '127.0.0.1');
   socket.on('error', () => undefined);
@@ -63,7 +63,7 @@ const tcpClient = async (port: number) => {
   };
 };
 
-/** Сырой UDP-обмен: ответ или ничего (тогда — обещание, которое не разрешается). */
+/** A raw UDP exchange: an answer or nothing (then — a promise that never resolves). */
 const udpExchange = async (
   port: number,
   message: Buffer,
@@ -75,7 +75,7 @@ const udpExchange = async (
   return { reply, close: () => socket.close() };
 };
 
-describe('FakeDnsServer: края', () => {
+describe('FakeDnsServer: edges', () => {
   let server: FakeDnsServer;
   let witness: FakeDnsServer;
   const resolver = (target: FakeDnsServer, timeout = 10_000): Resolver => {
@@ -101,7 +101,7 @@ describe('FakeDnsServer: края', () => {
     await witness.close();
   });
 
-  it('имя записи с точкой и в верхнем регистре; TTL записи — заданный', async () => {
+  it('a record name with a dot and in upper case; the record TTL is the given one', async () => {
     const exchange = await udpExchange(server.port, query(7, 'api.test'));
     try {
       const reply = await exchange.reply;
@@ -122,7 +122,7 @@ describe('FakeDnsServer: края', () => {
     }
   });
 
-  it('тип запроса не A/AAAA (MX) у известного имени — NOERROR без записей, c-ares: ENODATA', async () => {
+  it('a query type other than A/AAAA (MX) for a known name — NOERROR without records, c-ares: ENODATA', async () => {
     await expect(resolver(server).resolveMx('api.test')).rejects.toMatchObject({ code: 'ENODATA' });
     const exchange = await udpExchange(server.port, query(9, 'api.test', 15));
     try {
@@ -143,26 +143,32 @@ describe('FakeDnsServer: края', () => {
   });
 
   it.each([
-    ['короче заголовка', Buffer.alloc(11)],
+    ['shorter than a header', Buffer.alloc(11)],
     [
-      'метка длиннее 63 (указатель сжатия)',
+      'a label longer than 63 (a compression pointer)',
       Buffer.concat([query(1, 'a').subarray(0, 12), Buffer.from([0xc0, 0x0c, 0, 1, 0, 1])]),
     ],
-    ['метка за концом сообщения', Buffer.concat([query(1, 'a').subarray(0, 12), Buffer.from([5, 0x61])])],
-    ['нет типа и класса', query(1, 'api.test').subarray(0, -3)],
-  ])('битый запрос (%s): без ответа и не учтён; следующий целый — учтён', async (_name, broken) => {
-    const exchange = await udpExchange(server.port, broken);
-    try {
-      await expectPendingThrough(exchange.reply, witnessAnswers(5), 'ответ на битый запрос');
-      expect(server.queries()).toEqual([]);
-      expect(await resolver(server).resolve4('api.test')).toEqual(['10.1.2.3']);
-      expect(server.queries()).toHaveLength(1);
-    } finally {
-      exchange.close();
-    }
-  });
+    [
+      'a label beyond the end of the message',
+      Buffer.concat([query(1, 'a').subarray(0, 12), Buffer.from([5, 0x61])]),
+    ],
+    ['no type and class', query(1, 'api.test').subarray(0, -3)],
+  ])(
+    'a broken query (%s): no answer and not counted; the next whole one is counted',
+    async (_name, broken) => {
+      const exchange = await udpExchange(server.port, broken);
+      try {
+        await expectPendingThrough(exchange.reply, witnessAnswers(5), 'an answer to a broken query');
+        expect(server.queries()).toEqual([]);
+        expect(await resolver(server).resolve4('api.test')).toEqual(['10.1.2.3']);
+        expect(server.queries()).toHaveLength(1);
+      } finally {
+        exchange.close();
+      }
+    },
+  );
 
-  it('TCP: два запроса одним куском — два ответа; запрос по одному байту — ответ; префикс — длина ответа', async () => {
+  it('TCP: two queries in one chunk — two answers; a query byte by byte — an answer; the prefix is the answer length', async () => {
     const client = await tcpClient(server.port);
     try {
       client.socket.write(Buffer.concat([framed(query(1, 'api.test')), framed(query(2, 'api.test'))]));
@@ -182,18 +188,18 @@ describe('FakeDnsServer: края', () => {
     }
   });
 
-  it('TCP: молчание — запрос учтён, ответа нет, пока соседний сервер ответил 10 раз; задержка — ответ после', async () => {
+  it('TCP: silence — the query is counted, no answer while the neighbouring server answered 10 times; a delay — an answer afterwards', async () => {
     const client = await tcpClient(server.port);
     try {
       server.silence();
       client.socket.write(framed(query(4, 'api.test')));
       await server.waitForQueries(1);
-      await expectPendingThrough(client.whenFrames(1), witnessAnswers(10), 'ответ по TCP под молчанием');
+      await expectPendingThrough(client.whenFrames(1), witnessAnswers(10), 'a TCP answer under silence');
       server.respond();
       server.delay(60_000);
       client.socket.write(framed(query(5, 'api.test')));
       await server.waitForQueries(2);
-      await expectPendingThrough(client.whenFrames(1), witnessAnswers(10), 'ответ по TCP под задержкой');
+      await expectPendingThrough(client.whenFrames(1), witnessAnswers(10), 'a TCP answer under a delay');
       server.delay(0);
       client.socket.write(framed(query(6, 'api.test')));
       await client.whenFrames(1);
@@ -203,7 +209,7 @@ describe('FakeDnsServer: края', () => {
     }
   });
 
-  it('TCP: клиент оборвал соединение (RST) — сервер жив и отвечает дальше', async () => {
+  it('TCP: the client broke the connection (RST) — the server is alive and keeps answering', async () => {
     const client = await tcpClient(server.port);
     client.socket.write(framed(query(8, 'api.test')).subarray(0, 5));
     await roundTrips(3, () => witnessAnswers(1));
@@ -212,7 +218,7 @@ describe('FakeDnsServer: края', () => {
     expect(await resolver(server).resolve4('api.test')).toEqual(['10.1.2.3']);
   });
 
-  it('close уничтожает открытые TCP-соединения сервера', async () => {
+  it("close destroys the server's open TCP connections", async () => {
     const probe = await FakeDnsServer.start();
     const client = await tcpClient(probe.port);
     const closed = new Promise<void>((resolve) => client.socket.once('close', () => resolve()));
@@ -220,10 +226,10 @@ describe('FakeDnsServer: края', () => {
     await closed;
   }, 5000);
 
-  it('close разрешается, когда соединения сервера ЗАКРЫТЫ (событие close), а не только начали закрываться', async () => {
+  it('close resolves when the server connections are CLOSED (the close event), not only started closing', async () => {
     const probe = await FakeDnsServer.start();
     const client = await tcpClient(probe.port);
-    // Клиент на паузе FIN сервера не замечает: его сокет стабильно открыт, и разница — ровно сокет сервера.
+    // A paused client does not notice the server's FIN: its socket stays open, and the difference is exactly the server socket.
     client.socket.pause();
     for (let turn = 0; turn < 50; turn += 1) {
       await nextTurn();
@@ -236,40 +242,42 @@ describe('FakeDnsServer: края', () => {
     client.socket.destroy();
   }, 5000);
 
-  it("silence: неизвестный транспорт ('UDP', опечатка) — отказ, а не молча ничего", async () => {
-    expect(() => server.silence('UDP' as never)).toThrow("транспорт — 'udp' или 'tcp', получено \"UDP\"");
+  it("silence: an unknown transport ('UDP', a typo) — a refusal, not silently nothing", async () => {
+    expect(() => server.silence('UDP' as never)).toThrow("the transport must be 'udp' or 'tcp', got \"UDP\"");
     expect(() => server.silence('' as never)).toThrow(TypeError);
     expect(await resolver(server).resolve4('api.test')).toEqual(['10.1.2.3']);
   });
 
-  it('waitForQueries: уже набранное — сразу; каждый ждущий — своего числа', async () => {
+  it('waitForQueries: what has already been collected — right away; each waiter — for its own number', async () => {
     const one = server.waitForQueries(1);
     const three = server.waitForQueries(3);
     await resolver(server).resolve4('api.test');
     await one;
-    await expectPendingThrough(three, witnessAnswers(5), 'ждущий трёх запросов после одного');
+    await expectPendingThrough(three, witnessAnswers(5), 'a waiter for three queries after one');
     await expect(server.waitForQueries(1)).resolves.toBeUndefined();
     await resolver(server).resolve4('api.test');
     await resolver(server).resolve4('api.test');
     await three;
   });
 
-  it('задержка и TTL: отрицательные и нечисловые — отказ', async () => {
-    expect(() => server.delay(-1)).toThrow('задержка — число мс от 0 до 2147483647');
-    // Больше потолка таймера Node setTimeout ставит 1 мс: «очень долго» стало бы «сразу».
-    expect(() => server.delay(2 ** 31)).toThrow('потолок таймера Node; «никогда» — silence()');
+  it('delay and TTL: negative and non-numeric values are refused', async () => {
+    expect(() => server.delay(-1)).toThrow('the delay must be a number of ms from 0 to 2147483647');
+    // Above the Node timer ceiling setTimeout sets 1 ms: "very long" would become "right away".
+    expect(() => server.delay(2 ** 31)).toThrow('the Node timer ceiling; "never" is silence()');
     expect(() => server.delay(2 ** 31 - 1)).not.toThrow();
     server.respond();
     expect(() => server.delay(Number.NaN)).toThrow(RangeError);
-    await expect(FakeDnsServer.start({ ttlSeconds: -1 })).rejects.toThrow('TTL — целое неотрицательное');
+    await expect(FakeDnsServer.start({ ttlSeconds: -1 })).rejects.toThrow('TTL is a non-negative integer');
     await expect(FakeDnsServer.start({ ttlSeconds: 1.5 })).rejects.toThrow(RangeError);
-    await expect(FakeDnsServer.start({ host: 'localhost' })).rejects.toThrow('сервер DNS слушает адрес IP');
+    await expect(FakeDnsServer.start({ host: 'localhost' })).rejects.toThrow(
+      'the DNS server listens on an IP address',
+    );
   });
 
-  /** TTL сверх 2³¹−1 (RFC 2181 §8) ронял ответ ERR_OUT_OF_RANGE уже при запросе — внутри обработчика сокета. */
-  it('TTL сверх 2³¹−1 — отказ при старте, граница принимается', async () => {
+  /** A TTL above 2³¹−1 (RFC 2181 §8) failed the answer with ERR_OUT_OF_RANGE already on a query — inside the socket handler. */
+  it('a TTL above 2³¹−1 is refused at start, the boundary is accepted', async () => {
     await expect(FakeDnsServer.start({ ttlSeconds: 2 ** 32 })).rejects.toThrow(
-      'TTL — целое от 0 до 2147483647',
+      'TTL must be an integer from 0 to 2147483647',
     );
     const edge = await FakeDnsServer.start({ records: { 'a.test': ['10.0.0.1'] }, ttlSeconds: 2 ** 31 - 1 });
     try {
@@ -280,7 +288,7 @@ describe('FakeDnsServer: края', () => {
     }
   });
 
-  it('QDCOUNT 0 — FORMERR без вопроса, а не молчание; запрос учтён', async () => {
+  it('QDCOUNT 0 — FORMERR without a question, not silence; the query is counted', async () => {
     const empty = Buffer.alloc(12);
     empty.writeUInt16BE(77, 0);
     empty.writeUInt16BE(0x0100, 2);
@@ -301,8 +309,8 @@ describe('FakeDnsServer: края', () => {
     }
   });
 
-  /** Клиент ушёл, пока ответ ждал задержки: запись в закрытый сокет — не ошибка сервера. */
-  it('TCP: клиент ушёл во время задержки ответа — errors() пуст', async () => {
+  /** The client left while the answer was waiting for the delay: a write into a closed socket is not a server error. */
+  it('TCP: the client left during the answer delay — errors() is empty', async () => {
     server.delay(300);
     const client = await tcpClient(server.port);
     const asked = server.waitForQueries(1);
@@ -316,7 +324,7 @@ describe('FakeDnsServer: края', () => {
     expect(server.errors()).toEqual([]);
   });
 
-  it('занятый UDP-порт — отказ, и созданный сокет закрыт (ресурсы процесса как до вызова)', async () => {
+  it('a taken UDP port — a refusal, and the created socket is closed (the process resources are as before the call)', async () => {
     const busy = createSocket('udp4');
     await new Promise<void>((resolve) => busy.bind(0, '127.0.0.1', resolve));
     try {
@@ -330,13 +338,13 @@ describe('FakeDnsServer: края', () => {
     }
   });
 
-  it('занятый TCP-порт при заданном номере — отказ без висящих сокетов', async () => {
+  it('a taken TCP port with a given number — a refusal without hanging sockets', async () => {
     const busy = createServer();
     await new Promise<void>((resolve) => busy.listen(0, '127.0.0.1', resolve));
     try {
       const address = busy.address();
       if (address === null || typeof address === 'string') {
-        throw new Error('нет порта');
+        throw new Error('no port');
       }
       const baseline = await settledResources();
       await expect(FakeDnsServer.start({ port: address.port })).rejects.toMatchObject({ code: 'EADDRINUSE' });
@@ -346,7 +354,7 @@ describe('FakeDnsServer: края', () => {
     }
   });
 
-  it('Symbol.asyncDispose закрывает сервер', async () => {
+  it('Symbol.asyncDispose closes the server', async () => {
     const baseline = await settledResources();
     {
       await using disposable = await FakeDnsServer.start();
@@ -356,10 +364,10 @@ describe('FakeDnsServer: края', () => {
   });
 });
 
-describe('parseDnsQuery: границы', () => {
+describe('parseDnsQuery: bounds', () => {
   const header = query(1, 'a').subarray(0, 12);
 
-  it('метка ровно 63 байта — разбирается; имя в нижнем регистре, вопрос — байты 12..конец типа и класса', () => {
+  it('a label of exactly 63 bytes is parsed; the name is in lower case, the question is bytes 12..the end of type and class', () => {
     const label = 'A'.repeat(63);
     const message = query(5, `${label}.Test`, 28);
     expect(parseDnsQuery(message)).toEqual({
@@ -375,7 +383,7 @@ describe('parseDnsQuery: границы', () => {
     });
   });
 
-  it('метка 64 байта и больше — отказ разбора', () => {
+  it('a label of 64 bytes and more is a parse refusal', () => {
     expect(
       parseDnsQuery(
         Buffer.concat([header, Buffer.from([64]), Buffer.alloc(64, 0x61), Buffer.from([0, 0, 1, 0, 1])]),
@@ -383,14 +391,14 @@ describe('parseDnsQuery: границы', () => {
     ).toBe(undefined);
   });
 
-  it('метка ровно до конца сообщения, без завершающего нуля — отказ; ровно 4 байта типа и класса — разбор', () => {
+  it('a label exactly up to the end of the message, without the terminating zero — a refusal; exactly 4 bytes of type and class — a parse', () => {
     expect(parseDnsQuery(Buffer.concat([header, Buffer.from([1, 0x61])]))).toBe(undefined);
     expect(parseDnsQuery(Buffer.concat([header, Buffer.from([1, 0x61, 0, 0, 1, 0, 1])]))?.name).toBe('a');
     expect(parseDnsQuery(Buffer.concat([header, Buffer.from([1, 0x61, 0, 0, 1, 0])]))).toBe(undefined);
   });
 
-  /** OPT (EDNS0) может стоять в дополнительной секции не первой (RFC 6891 §6.1.1). */
-  it('OPT второй записью дополнительной секции — размер UDP из неё; без OPT — 512', () => {
+  /** OPT (EDNS0) may be not the first in the additional section (RFC 6891 §6.1.1). */
+  it('OPT as the second record of the additional section — the UDP size from it; without OPT — 512', () => {
     const base = query(5, 'api.test');
     const other = Buffer.from([0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 4, 10, 0, 0, 1]);
     const opt = Buffer.from([0, 0, 41, 0x10, 0x00, 0, 0, 0, 0, 0, 0]);
@@ -402,13 +410,13 @@ describe('parseDnsQuery: границы', () => {
     expect(parseDnsQuery(withoutOpt)?.udpSize).toBe(512);
   });
 
-  it('лишние байты после вопроса не входят в вопрос', () => {
+  it('extra bytes after the question are not part of the question', () => {
     const message = Buffer.concat([query(2, 'x.test'), Buffer.from([9, 9, 9])]);
     expect(parseDnsQuery(message)?.question).toEqual(query(2, 'x.test').subarray(12));
   });
 });
 
-describe('адреса', () => {
+describe('addresses', () => {
   it.each([
     ['::ffff:192.168.100.200', [...Array(10).fill(0), 0xff, 0xff, 192, 168, 100, 200]],
     ['64:ff9b::192.0.2.33', [0, 0x64, 0xff, 0x9b, ...Array(8).fill(0), 192, 0, 2, 33]],
@@ -423,11 +431,11 @@ describe('адреса', () => {
     expect([...addressToBytes(address)]).toEqual(bytes);
   });
 
-  it('не адрес — отказ с самим значением', () => {
-    expect(() => addressToBytes('10.0.0.256')).toThrow('не адрес IPv4/IPv6: 10.0.0.256');
+  it('not an address — a refusal with the value itself', () => {
+    expect(() => addressToBytes('10.0.0.256')).toThrow('not an IPv4/IPv6 address: 10.0.0.256');
   });
 
-  it('адрес сервера для Resolver: IPv6 — в скобках', () => {
+  it('the server address for Resolver: IPv6 — in brackets', () => {
     expect([dnsServerAddress('127.0.0.1', 53), dnsServerAddress('::1', 5353)]).toEqual([
       '127.0.0.1:53',
       '[::1]:5353',

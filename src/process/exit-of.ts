@@ -3,9 +3,9 @@ import type { ChildProcess } from 'node:child_process';
 import type { ExitInfo } from './exit-info.type';
 
 /**
- * Обещание завершения процесса — по 'exit', а не по 'close': 'close' ждёт
- * закрытия stdio, а его держит потомок, переживший процесс (ровно случай
- * сироты), — и обещание не разрешилось бы никогда.
+ * A promise of the process exit — by 'exit', not by 'close': 'close' waits for
+ * stdio to close, and it is held by a descendant that outlived the process (exactly the
+ * orphan case) — and the promise would never resolve.
  */
 export const exitOf = (child: ChildProcess): Promise<ExitInfo> => {
   if (child.exitCode !== null || child.signalCode !== null) {

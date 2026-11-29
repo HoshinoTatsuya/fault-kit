@@ -1,2 +1,2 @@
-/** Сколько процессов `/proc` читается одновременно: тысячи открытых файлов разом упираются в лимит дескрипторов. */
+/** How many `/proc` processes are read at once: thousands of files opened at once hit the descriptor limit. */
 export const PROC_READ_CONCURRENCY = 16;

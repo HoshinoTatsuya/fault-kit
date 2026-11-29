@@ -8,12 +8,12 @@ import { signalQuietly } from './signal-quietly';
 import { SigtermIgnorer } from './sigterm-ignorer';
 
 /**
- * Защита от `kill(-1)` (16.11.2026: сентинел `child.pid ?? -1` под мутантом
- * разослал SIGTERM всем процессам пользователя). В этом файле `process.kill`
- * подменён ДО каждой проверки: ни один вызов, включая мутантов, не шлёт
- * настоящего сигнала — первое утверждение каждой проверки это и проверяет.
+ * The guard against `kill(-1)` (16.11.2026: the sentinel `child.pid ?? -1` under a mutant
+ * sent SIGTERM to all of the user's processes). In this file `process.kill`
+ * is substituted BEFORE each check: no call, including mutants, sends
+ * a real signal — the first assertion of each check verifies exactly this.
  */
-describe('сигнал только одному процессу или группе', () => {
+describe('a signal only to one process or group', () => {
   let kill: jest.SpyInstance;
 
   beforeEach(() => {
@@ -31,20 +31,20 @@ describe('сигнал только одному процессу или гру�
     }) as unknown as ChildProcess;
 
   it.each([
-    ['-1 (все процессы пользователя)', -1],
-    ['0 (своя группа)', 0],
+    ['-1 (all processes of the user)', -1],
+    ['0 (the own group)', 0],
     ['1 (init/launchd)', 1],
-    ['не число', Number.NaN],
-    ['дробное', 4242.5],
-    ['бесконечность', Number.NEGATIVE_INFINITY],
-  ])('pid %s — отказ без сигнала', (_name, pid) => {
+    ['not a number', Number.NaN],
+    ['fractional', 4242.5],
+    ['infinity', Number.NEGATIVE_INFINITY],
+  ])('pid %s — a refusal without a signal', (_name, pid) => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     expect(() => signalQuietly(pid, 'SIGTERM')).toThrow(RangeError);
     expect(() => assertSignalablePid(pid)).toThrow(RangeError);
     expect(kill).not.toHaveBeenCalled();
   });
 
-  it('процесс и группа с настоящим pid — сигнал уходит с тем же pid', () => {
+  it('a process and a group with a real pid — the signal goes with the same pid', () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     expect(signalQuietly(4242, 'SIGTERM')).toBe(true);
     expect(signalQuietly(-4242, 'SIGKILL')).toBe(true);
@@ -56,7 +56,7 @@ describe('сигнал только одному процессу или гру�
     ]);
   });
 
-  it('ShellWrappedProcess: pid снят при создании — пропажа pid у процесса не превращается в -1', () => {
+  it('ShellWrappedProcess: the pid is taken at creation — a process losing its pid does not turn into -1', () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     const child = fakeChild(4242);
     const wrapped = new ShellWrappedProcess(child);
@@ -70,7 +70,7 @@ describe('сигнал только одному процессу или гру�
     ]);
   });
 
-  it('SigtermIgnorer: pid снят при создании — пропажа pid у процесса не превращается в -1', () => {
+  it('SigtermIgnorer: the pid is taken at creation — a process losing its pid does not turn into -1', () => {
     expect(jest.isMockFunction(process.kill)).toBe(true);
     const child = fakeChild(4243);
     const create = SigtermIgnorer as unknown as new (child: ChildProcess) => SigtermIgnorer;
@@ -79,11 +79,11 @@ describe('сигнал только одному процессу или гру�
     expect(ignorer.pid).toBe(4243);
   });
 
-  it('без pid ни обёртка, ни игнорирующий процесс не создаются', () => {
+  it('without a pid neither the wrapper nor the ignoring process is created', () => {
     const child = Object.assign(fakeChild(1), { pid: undefined }) as unknown as ChildProcess;
     const create = SigtermIgnorer as unknown as new (child: ChildProcess) => SigtermIgnorer;
-    expect(() => new ShellWrappedProcess(child)).toThrow('нет pid');
-    expect(() => new create(child)).toThrow('не запустился');
+    expect(() => new ShellWrappedProcess(child)).toThrow('no pid');
+    expect(() => new create(child)).toThrow('did not start');
     expect(kill).not.toHaveBeenCalled();
   });
 });

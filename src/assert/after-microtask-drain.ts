@@ -1,18 +1,18 @@
 import { REAL_TIMERS } from './real-timers';
 
 /**
- * Колбэк, который выполнится, когда текущая очередь микрозадач опустеет, —
- * раньше любой макрозадачи (таймера, ввода-вывода, `setImmediate`). Обещание,
- * разрешённое до него, разрешилось «сразу»: без единого обращения к циклу
- * событий.
+ * A callback that runs when the current microtask queue is empty —
+ * earlier than any macrotask (a timer, I/O, `setImmediate`). A promise
+ * resolved before it resolved "right away": without a single visit to the event
+ * loop.
  *
- * Два `nextTick` с микрозадачей между ними: `nextTick`, поставленный из
- * микрозадачи, выполняется после опустошения очереди микрозадач, а
- * поставленный из синхронной части макрозадачи — ДО неё; вторая ступень
- * закрывает этот случай.
+ * Two `nextTick`s with a microtask between them: a `nextTick` set from a
+ * microtask runs after the microtask queue is drained, while one
+ * set from the synchronous part of a macrotask runs BEFORE it; the second stage
+ * covers this case.
  */
 export const afterMicrotaskDrain = (callback: () => void): void => {
-  // Настоящий nextTick и микрозадача обещания: фальшивые таймеры jest подменяют и nextTick, и queueMicrotask.
+  // The real nextTick and a promise microtask: jest fake timers substitute both nextTick and queueMicrotask.
   REAL_TIMERS.nextTick(() => {
     void Promise.resolve().then(() => REAL_TIMERS.nextTick(callback));
   });

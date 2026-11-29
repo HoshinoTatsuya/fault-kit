@@ -1,12 +1,12 @@
 import { isIPv4, isIPv6 } from 'node:net';
 
-/** Адрес IPv4 или IPv6 в байтах записи A/AAAA. Не адрес — отказ: опечатка в фикстуре не должна стать «нет записи». */
+/** An IPv4 or IPv6 address in the bytes of an A/AAAA record. Not an address — a refusal: a typo in a fixture must not become "no record". */
 export const addressToBytes = (address: string): Buffer => {
   if (isIPv4(address)) {
     return Buffer.from(address.split('.').map(Number));
   }
   if (!isIPv6(address)) {
-    throw new TypeError(`не адрес IPv4/IPv6: ${address}`);
+    throw new TypeError(`not an IPv4/IPv6 address: ${address}`);
   }
   let text = address.replace(/%.*$/, '');
   const embedded = /(\d+\.\d+\.\d+\.\d+)$/.exec(text)?.[1];
@@ -14,7 +14,7 @@ export const addressToBytes = (address: string): Buffer => {
     const v4 = addressToBytes(embedded);
     text = `${text.slice(0, -embedded.length)}${v4.readUInt16BE(0).toString(16)}:${v4.readUInt16BE(2).toString(16)}`;
   }
-  // Пустая группа ('' слева или справа от '::') читается как 0 — счёт групп от этого не меняется.
+  // An empty group ('' to the left or right of '::') is read as 0 — the group count does not change because of it.
   const [head = '', tail] = text.split('::');
   const left = head.split(':');
   const groups =

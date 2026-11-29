@@ -14,34 +14,34 @@ import { signalQuietly } from './signal-quietly';
 import { strayVictims } from './stray-victims';
 
 /**
- * Команда за оболочкой без `exec` (см. `spawnBehindShell`). Оболочка — лидер
- * своей группы процессов: `signal()` бьёт только её (как раннер, шлющий
- * сигнал прямому потомку, — дефект), `signalGroup()` — всю группу (как
- * правильный раннер). После того как Node подобрал код выхода оболочки, её
- * pid и номер группы могут достаться другим процессам: `signal()` и
- * `signalGroup()` тогда не шлют ничего и возвращают `false`.
+ * A command behind a shell without `exec` (see `spawnBehindShell`). The shell is the leader
+ * of its process group: `signal()` hits only it (like a runner that sends a
+ * signal to its direct child — a defect), `signalGroup()` — the whole group (like
+ * a correct runner). After Node has reaped the shell's exit code, its
+ * pid and group number may go to other processes: `signal()` and
+ * `signalGroup()` then send nothing and return `false`.
  *
- * `close()` — уборка без промахов по чужим:
- * 1. пока оболочка не подобрана — снимок потомков и SIGKILL группе и самой
- *    оболочке (номера зарезервированы за ней, адресат точно наш);
- * 2. свежая таблица процессов и поштучный SIGKILL тем, кто ПО НЕЙ
- *    совпадает (pid, момент старта, команда) с потомком или членом группы
- *    из любого снимка этой обёртки (`descendants()` и снимок шага 1), а пока
- *    оболочка не подобрана — и всем членам группы; так добиваются и сироты,
- *    ушедшие в свою сессию;
- * 3. выборка, задевшая процесс спеки или его предков, или жертв больше
- *    `killLimit` (по умолчанию 64) — отказ без поштучных сигналов.
- * Затем ожидание выхода оболочки и закрытие труб stdio.
+ * `close()` is cleanup without hitting others:
+ * 1. while the shell is not reaped — a snapshot of descendants and SIGKILL to the group and to the
+ *    shell itself (the numbers are reserved for it, the addressee is definitely ours);
+ * 2. a fresh process table and a one-by-one SIGKILL to those that BY IT
+ *    match (pid, start time, command) a descendant or a group member
+ *    from any snapshot of this wrapper (`descendants()` and the snapshot of step 1), and while
+ *    the shell is not reaped — to all group members as well; this also finishes off orphans
+ *    that went into their own session;
+ * 3. a selection that touches the spec process or its ancestors, or more victims than
+ *    `killLimit` (64 by default) — a refusal without one-by-one signals.
+ * Then waiting for the shell to exit and closing the stdio pipes.
  *
- * Спека упала, не вызвав `close()`, — при штатном выходе процесса спеки группе
- * и оболочке, ещё не подобранной, уходит SIGKILL (`ExitGuard`); процессы вне
- * группы и выход по SIGKILL раннера так не убираются.
+ * If a spec failed without calling `close()`, on a normal exit of the spec process the group
+ * and the shell, if not yet reaped, get SIGKILL (`ExitGuard`); processes outside the
+ * group and an exit by the runner's SIGKILL are not cleaned up this way.
  */
 export class ShellWrappedProcess implements AsyncDisposable {
   public readonly exited: Promise<ExitInfo>;
   /**
-   * pid оболочки = id её группы процессов. Снят в конструкторе: запасного
-   * значения нет — `-1` для `kill()` означает «все процессы пользователя».
+   * The shell pid = the id of its process group. Taken in the constructor: there is no fallback
+   * value — `-1` for `kill()` means "all processes of the user".
    */
   public readonly pid: number;
   private readonly _known: ProcessInfo[] = [];
@@ -52,21 +52,21 @@ export class ShellWrappedProcess implements AsyncDisposable {
     public readonly shell: ChildProcess,
     options: { readonly killLimit?: number } = {},
   ) {
-    // Отказ запуска приходит событием 'error' ПОСЛЕ конструктора: без слушателя он уронил бы процесс спеки.
+    // A spawn failure comes as an 'error' event AFTER the constructor: without a listener it would crash the spec process.
     shell.on('error', () => undefined);
     if (shell.pid === undefined) {
-      throw new Error('оболочка не запустилась: нет pid');
+      throw new Error('the shell did not start: no pid');
     }
     this._killLimit = killLimitOf(options.killLimit);
     this.pid = shell.pid;
     const pid = shell.pid;
     ExitGuard.killOnExit(shell, () => {
-      // Каждый сигнал — отдельно: отказ группе (EPERM) не отменяет сигнал самой оболочке.
+      // Each signal separately: a refusal for the group (EPERM) does not cancel the signal to the shell itself.
       for (const target of [-pid, pid]) {
         try {
           signalQuietly(target, 'SIGKILL');
         } catch {
-          // Уборка при выходе не роняет выход; оставшееся найдёт orphansOf.
+          // Cleanup on exit does not fail the exit; what remains will be found by orphansOf.
         }
       }
     });
@@ -74,34 +74,36 @@ export class ShellWrappedProcess implements AsyncDisposable {
     this.exited.catch(() => undefined);
   }
 
-  /** Сигнал только оболочке; оболочка уже подобрана — `false` без сигнала. */
+  /** A signal only to the shell; if the shell is already reaped — `false` without a signal. */
   public signal(signal: NodeJS.Signals = 'SIGTERM'): boolean {
     return !isReaped(this.shell) && signalQuietly(this.pid, signal);
   }
 
-  /** Сигнал всей группе процессов оболочки; оболочка уже подобрана — `false` без сигнала (см. `close()`). */
+  /** A signal to the shell's whole process group; if the shell is already reaped — `false` without a signal (see `close()`). */
   public signalGroup(signal: NodeJS.Signals = 'SIGTERM'): boolean {
     return !isReaped(this.shell) && signalQuietly(-this.pid, signal);
   }
 
   /**
-   * Живые потомки оболочки сейчас — снимок для `orphans()` после её выхода;
-   * его же добивает `close()`. Снимается, пока оболочка не подобрана:
-   * потомки подобранной — уже чьи-то ещё, и запрос отклоняется. Тем же
-   * чтением таблицы обёртка запоминает и живых членов своей группы: после
-   * подбора оболочки группа по номеру уже не доказуемо её.
+   * The shell's live descendants now — a snapshot for `orphans()` after it exits;
+   * `close()` finishes them off too. It is taken while the shell is not reaped:
+   * the descendants of a reaped one belong to someone else already, and the request is refused. With the same
+   * table read the wrapper also remembers the live members of its group: after
+   * the shell is reaped the group number can no longer be proven to be its.
    */
   public async descendants(): Promise<readonly ProcessInfo[]> {
     if (isReaped(this.shell)) {
-      throw new Error(`оболочка ${this.pid} уже завершилась: снимок потомков снимают, пока дерево работает`);
+      throw new Error(
+        `shell ${this.pid} has already exited: a descendant snapshot is taken while the tree is running`,
+      );
     }
     return this._snapshot();
   }
 
   /**
-   * Что живо из группы оболочки (пока она не подобрана) и из снимков:
-   * переданного `tracked` и запомненного обёрткой (`descendants()`).
-   * Оболочка подобрана, а снимка нет — отказ (см. `orphansOf`).
+   * What is alive from the shell's group (while it is not reaped) and from the snapshots:
+   * the passed `tracked` and the one remembered by the wrapper (`descendants()`).
+   * The shell is reaped and there is no snapshot — a refusal (see `orphansOf`).
    */
   public orphans(tracked?: readonly ProcessInfo[]): Promise<readonly ProcessInfo[]> {
     return orphansOf(this.pid, {
@@ -130,10 +132,10 @@ export class ShellWrappedProcess implements AsyncDisposable {
         }
         shellDone = true;
       }
-      // Подобрана ли оболочка — ПОСЛЕ снятия таблицы, в том же такте, что выборка и
-      // сигналы: чтение асинхронно, и подбор посреди него освободил бы номер группы
-      // (его мог занять чужой лидер со своими членами в этой же таблице). Не
-      // подобрана после чтения — значит, не была подобрана и во время него.
+      // Whether the shell is reaped — AFTER the table is taken, in the same tick as the selection and
+      // the signals: reading is asynchronous, and a reap in the middle of it would free the group number
+      // (a foreign leader with its own members in this same table could have taken it). Not
+      // reaped after the read — means it was not reaped during it either.
       const table = await listProcesses();
       const victims = strayVictims(table, {
         group: this.pid,
@@ -141,7 +143,7 @@ export class ShellWrappedProcess implements AsyncDisposable {
         known: this._known,
         limit: this._killLimit,
       });
-      // Отказ на одной жертве (EPERM: чужой setuid-потомок) не оставляет остальных недобитыми.
+      // A refusal on one victim (EPERM: a foreign setuid descendant) does not leave the others alive.
       const refused: string[] = [];
       for (const victim of victims) {
         try {
@@ -151,10 +153,10 @@ export class ShellWrappedProcess implements AsyncDisposable {
         }
       }
       if (refused.length > 0) {
-        throw new Error(`уборка не добила ${refused.length} из ${victims.length}: ${refused.join('; ')}`);
+        throw new Error(`cleanup did not kill ${refused.length} of ${victims.length}: ${refused.join('; ')}`);
       }
     } finally {
-      // Ждать выхода — только если он заведомо наступит (оболочке ушёл SIGKILL или она уже вышла).
+      // Wait for the exit only if it will definitely come (the shell got SIGKILL or has already exited).
       if (shellDone) {
         await this.exited.catch(() => undefined);
       }
@@ -164,7 +166,7 @@ export class ShellWrappedProcess implements AsyncDisposable {
     }
   }
 
-  /** Потомки и члены группы из одного чтения таблицы; запоминаются, только если оболочка всё ещё не подобрана. */
+  /** Descendants and group members from one table read; remembered only if the shell is still not reaped. */
   private async _snapshot(): Promise<readonly ProcessInfo[]> {
     const table = await listProcesses();
     const found = descendantsIn(table, this.pid);

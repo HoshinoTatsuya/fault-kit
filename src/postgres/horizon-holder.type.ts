@@ -1,7 +1,7 @@
 /**
- * Кто держит горизонт VACUUM: соединение (`id` — pid), подготовленная
- * транзакция (`id` — gid) или слот репликации (`id` — имя слота). `age` —
- * сколько номеров транзакций прошло с удерживаемого.
+ * Who holds the VACUUM horizon: a connection (`id` — the pid), a prepared
+ * transaction (`id` — the gid) or a replication slot (`id` — the slot name). `age` is
+ * how many transaction ids have passed since the held one.
  */
 export interface HorizonHolder {
   readonly kind: 'backend' | 'prepared' | 'slot';
@@ -9,12 +9,12 @@ export interface HorizonHolder {
   readonly age: number;
   readonly applicationName: string | null;
   readonly state: string | null;
-  /** `pg_stat_activity.backend_type` соединения (`client backend`, `autovacuum worker`, …); у прочих — `null`. */
+  /** `pg_stat_activity.backend_type` of the connection (`client backend`, `autovacuum worker`, …); `null` for the others. */
   readonly backendType: string | null;
   /**
-   * Роль вызова не видит тип и состояние соединения (нет `pg_read_all_stats`,
-   * соединение чужой роли): `backendType` и `state` — `null`, держатель
-   * засчитан по видимому `backend_xmin`. У подготовленных транзакций и слотов
+   * The caller's role does not see the connection's type and state (no `pg_read_all_stats`,
+   * a connection of another role): `backendType` and `state` are `null`, the holder
+   * is counted by the visible `backend_xmin`. For prepared transactions and slots
    * — `false`.
    */
   readonly hidden: boolean;

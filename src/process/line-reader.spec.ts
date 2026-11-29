@@ -5,8 +5,8 @@ import { nextTurn } from '../assert/next-turn';
 import { LineReader } from './line-reader';
 import { waitForLine } from './wait-for-line';
 
-describe('LineReader и waitForLine: один читатель с буфером', () => {
-  it('две строки одним куском: второе ожидание после первого видит вторую строку', async () => {
+describe('LineReader and waitForLine: one reader with a buffer', () => {
+  it('two lines in one chunk: the second wait after the first one sees the second line', async () => {
     const stream = new PassThrough();
     const first = waitForLine(stream, 'ready');
     stream.write('ready\ndone\n');
@@ -14,7 +14,7 @@ describe('LineReader и waitForLine: один читатель с буфером
     expect(await waitForLine(stream, 'done')).toBe('done');
   });
 
-  it('строка, пришедшая между двумя ожиданиями, не теряется', async () => {
+  it('a line that arrived between two waits is not lost', async () => {
     const stream = new PassThrough();
     const first = waitForLine(stream, 'a');
     stream.write('a\n');
@@ -24,17 +24,17 @@ describe('LineReader и waitForLine: один читатель с буфером
     expect(await waitForLine(stream, 'b')).toBe('b');
   });
 
-  it('«не напечатал done» не зелёное, когда done напечатан тем же куском', async () => {
+  it('"did not print done" is not green when done was printed in the same chunk', async () => {
     const stream = new PassThrough();
     const first = waitForLine(stream, 'ready');
     stream.write('ready\ndone\n');
     await first;
     await expect(expectPendingThrough(waitForLine(stream, 'done'), { turns: 5 })).rejects.toThrow(
-      "разрешилась значением 'done'",
+      "resolved with the value 'done'",
     );
   });
 
-  it('курсор: совпавшая и все строки до неё прочитаны; следующая ищется после', async () => {
+  it('the cursor: the matched line and all lines before it are read; the next one is searched after it', async () => {
     const stream = new PassThrough();
     const reader = LineReader.of(stream);
     stream.write('x 1\ny\nx 2\n');
@@ -42,10 +42,10 @@ describe('LineReader и waitForLine: один читатель с буфером
     expect(await reader.waitFor('y')).toBe('y');
     expect(await reader.waitFor('x')).toBe('x 2');
     stream.end();
-    await expect(reader.waitFor('x 1')).rejects.toThrow('поток закончился без строки x 1');
+    await expect(reader.waitFor('x 1')).rejects.toThrow('the stream ended without a line x 1');
   });
 
-  it('строка по кускам, без перевода строки до конца потока — последняя строка тоже строка', async () => {
+  it('a line in chunks, without a newline until the end of the stream — the last line is a line too', async () => {
     const stream = new PassThrough();
     const tail = waitForLine(stream, /^last \d+$/);
     stream.write('la');
@@ -54,7 +54,7 @@ describe('LineReader и waitForLine: один читатель с буфером
     expect(await tail).toBe('last 42');
   });
 
-  it('одновременные ожидания — каждое получает свою строку', async () => {
+  it('simultaneous waits — each gets its own line', async () => {
     const stream = new PassThrough();
     const reader = LineReader.of(stream);
     const term = reader.waitFor('term');
@@ -63,26 +63,26 @@ describe('LineReader и waitForLine: один читатель с буфером
     expect(await Promise.all([ready, term])).toEqual(['ready 1', 'term 1']);
   });
 
-  it('поток закончился — ожидание без совпадения получает отказ с последними строками, новое — тоже', async () => {
+  it('the stream ended — a wait without a match gets a refusal with the last lines, a new one too', async () => {
     const stream = new PassThrough();
     const pending = waitForLine(stream, 'never');
     stream.end('1\n2\n3\n4\n5\n6\n');
-    await expect(pending).rejects.toThrow('поток закончился без строки never; последние: 2 | 3 | 4 | 5 | 6');
-    await expect(waitForLine(stream, 'never')).rejects.toThrow('без строки never');
+    await expect(pending).rejects.toThrow('the stream ended without a line never; last: 2 | 3 | 4 | 5 | 6');
+    await expect(waitForLine(stream, 'never')).rejects.toThrow('without a line never');
     expect(await waitForLine(stream, '6')).toBe('6');
   });
 
-  /** Отказ или «висит» — за 2 с: без 'close' ожидание на уничтоженном потоке не кончалось никогда. */
+  /** A refusal or "hangs" — within 2 s: without 'close' a wait on a destroyed stream never ended. */
   const settleOrHang = async (pending: Promise<string>): Promise<string> => {
     let timer: NodeJS.Timeout | undefined;
     try {
       return await Promise.race([
         pending.then(
-          (line) => `строка ${line}`,
-          (error: Error) => `отказ: ${error.message}`,
+          (line) => `line ${line}`,
+          (error: Error) => `refusal: ${error.message}`,
         ),
         new Promise<string>((resolve) => {
-          timer = setTimeout(() => resolve('висит'), 2_000);
+          timer = setTimeout(() => resolve('hangs'), 2_000);
         }),
       ]);
     } finally {
@@ -90,37 +90,41 @@ describe('LineReader и waitForLine: один читатель с буфером
     }
   };
 
-  it('поток уничтожен без ошибки (destroy) — ожидания получают отказ, последняя неполная строка видна', async () => {
+  it('the stream was destroyed without an error (destroy) — the waits get a refusal, the last incomplete line is visible', async () => {
     const stream = new PassThrough();
     const waiting = waitForLine(stream, 'ready');
     stream.write('starting\npartial');
     await nextTurn();
     stream.destroy();
     expect(await settleOrHang(waiting)).toMatch(
-      /^отказ: поток закрыт без строки ready; последние: starting \| partial$/,
+      /^refusal: the stream was closed without a line ready; last: starting \| partial$/,
     );
-    expect(await settleOrHang(waitForLine(stream, 'later'))).toMatch(/^отказ: поток закрыт/);
+    expect(await settleOrHang(waitForLine(stream, 'later'))).toMatch(/^refusal: the stream was closed/);
   });
 
-  it('читатель поднят на уже закончившемся или уничтоженном потоке — отказ, а не вечное ожидание', async () => {
+  it('a reader set up on an already ended or destroyed stream — a refusal, not an eternal wait', async () => {
     const ended = new PassThrough();
     ended.end();
     ended.resume();
     await new Promise((resolve) => ended.once('end', resolve));
-    expect(await settleOrHang(waitForLine(ended, 'x'))).toMatch(/^отказ: поток закончился до подписки/);
+    expect(await settleOrHang(waitForLine(ended, 'x'))).toMatch(
+      /^refusal: the stream ended before the subscription/,
+    );
     const destroyed = new PassThrough();
     destroyed.destroy();
-    expect(await settleOrHang(waitForLine(destroyed, 'x'))).toMatch(/^отказ: поток закончился до подписки/);
+    expect(await settleOrHang(waitForLine(destroyed, 'x'))).toMatch(
+      /^refusal: the stream ended before the subscription/,
+    );
   });
 
-  it('ошибка потока — отказ с ней', async () => {
+  it('a stream error — a refusal with it', async () => {
     const stream = new PassThrough();
     const pending = waitForLine(stream, 'x');
-    stream.destroy(new Error('труба сломалась'));
-    await expect(pending).rejects.toThrow('труба сломалась без строки x');
+    stream.destroy(new Error('the pipe broke'));
+    await expect(pending).rejects.toThrow('the pipe broke without a line x');
   });
 
-  it('регулярное выражение с флагом g совпадает с каждой подходящей строкой, а не через раз', async () => {
+  it('a regular expression with the g flag matches every suitable line, not every other one', async () => {
     const stream = new PassThrough();
     const reader = LineReader.of(stream);
     stream.write('id 1\nid 2\n');
@@ -129,7 +133,7 @@ describe('LineReader и waitForLine: один читатель с буфером
     expect([await reader.waitFor(pattern), await reader.waitFor(pattern)]).toEqual(['id 1', 'id 2']);
   });
 
-  it('onLine видит каждую строку и ничего не потребляет; отписка работает', async () => {
+  it('onLine sees every line and consumes nothing; unsubscribing works', async () => {
     const stream = new PassThrough();
     const reader = LineReader.of(stream);
     const seen: string[] = [];
@@ -143,13 +147,13 @@ describe('LineReader и waitForLine: один читатель с буфером
     expect(await reader.waitFor('a')).toBe('a');
   });
 
-  it('один поток — один читатель', () => {
+  it('one stream — one reader', () => {
     const stream = new PassThrough();
     expect(LineReader.of(stream)).toBe(LineReader.of(stream));
     expect(LineReader.of(new PassThrough())).not.toBe(LineReader.of(stream));
   });
 
-  it('CRLF: завершающий \\r снимается — /^ready$/ совпадает', async () => {
+  it('CRLF: the trailing \\r is removed — /^ready$/ matches', async () => {
     const stream = new PassThrough();
     const ready = waitForLine(stream, /^ready$/);
     stream.write('ready\r\nnext\r');
@@ -158,19 +162,17 @@ describe('LineReader и waitForLine: один читатель с буфером
     expect(await waitForLine(stream, /^next$/)).toBe('next');
   });
 
-  it('непрочитанных строк не больше maxUnread: старейшие отброшены, отказ называет число', async () => {
+  it('no more unread lines than maxUnread: the oldest are dropped, the refusal names the number', async () => {
     const stream = new PassThrough();
     const reader = LineReader.of(stream);
     const total = LineReader.maxUnread + 3;
     stream.end(Array.from({ length: total }, (_, index) => `line ${index}`).join('\n'));
     await nextTurn();
-    await expect(reader.waitFor(/^line 2$/)).rejects.toThrow(
-      'непрочитанных строк отброшено сверх потолка: 3',
-    );
+    await expect(reader.waitFor(/^line 2$/)).rejects.toThrow('unread lines dropped above the ceiling: 3');
     expect(await reader.waitFor(/^line 3$/)).toBe('line 3');
   });
 
-  it('курсор: строка, совпавшая с ЖДУЩИМ, делает прочитанными и непрочитанные строки до неё', async () => {
+  it('the cursor: a line that matched a WAITING one makes the unread lines before it read too', async () => {
     const stream = new PassThrough();
     const reader = LineReader.of(stream);
     stream.write('early\n');
@@ -179,61 +181,61 @@ describe('LineReader и waitForLine: один читатель с буфером
     stream.write('late\n');
     expect(await late).toBe('late');
     stream.end();
-    await expect(reader.waitFor('early')).rejects.toThrow('без строки early');
+    await expect(reader.waitFor('early')).rejects.toThrow('without a line early');
   });
 
-  it('символ UTF-8, разрезанный границей куска, собирается: строка находится, а не превращается в «�»', async () => {
+  it('a UTF-8 character cut by a chunk boundary is assembled: the line is found instead of turning into "�"', async () => {
     const stream = new PassThrough();
-    const ready = waitForLine(stream, 'сервер готов');
-    const bytes = Buffer.from('сервер готов\n');
-    // Середина второй буквы: «е» — два байта, кусок кончается на первом.
+    const ready = waitForLine(stream, 'διακομιστης ετοιμος');
+    const bytes = Buffer.from('διακομιστης ετοιμος\n');
+    // The middle of the second letter: Greek "ι" is two bytes, the chunk ends on its first byte.
     stream.write(bytes.subarray(0, 3));
     await nextTurn();
     stream.write(bytes.subarray(3));
-    expect(await ready).toBe('сервер готов');
+    expect(await ready).toBe('διακομιστης ετοιμος');
   });
 
-  it('граница куска трубы (64 КиБ) внутри «ё» после длинного вывода — ожидание русской строки находит её', async () => {
+  it('a pipe chunk boundary (64 KiB) inside a two-byte letter after long output — the wait for a non-ASCII line finds it', async () => {
     const stream = new PassThrough();
     const reader = LineReader.of(stream);
-    const ready = reader.waitFor('всё готово');
-    // 65 530 + перевод строки + «в», «с» по два байта = 65 535: первый кусок в 65 536 байт кончается
-    // ровно на первом байте «ё».
+    const ready = reader.waitFor('ολα ετοιμα');
+    // 65 530 + a newline + Greek "ο", "λ" of two bytes each = 65 535: the first chunk of 65 536 bytes ends
+    // exactly on the first byte of "α".
     const filler = 'x'.repeat(65_530);
-    const bytes = Buffer.from(`${filler}\nвсё готово\n`);
+    const bytes = Buffer.from(`${filler}\nολα ετοιμα\n`);
     const cut = 65_536;
-    expect(bytes.subarray(cut - 1, cut + 1)).toEqual(Buffer.from('ё'));
+    expect(bytes.subarray(cut - 1, cut + 1)).toEqual(Buffer.from('α'));
     stream.write(bytes.subarray(0, cut));
     await nextTurn();
     stream.end(bytes.subarray(cut));
-    expect(await ready).toBe('всё готово');
+    expect(await ready).toBe('ολα ετοιμα');
   });
 
-  it('конец потока сразу после разрезанного символа — хвост декодируется, а не теряется', async () => {
+  it('the end of the stream right after a cut character — the tail is decoded, not lost', async () => {
     const stream = new PassThrough();
     const reader = LineReader.of(stream);
     const lines: string[] = [];
     reader.onLine((line) => lines.push(line));
-    const bytes = Buffer.from('конец');
+    const bytes = Buffer.from('τελος');
     stream.write(bytes.subarray(0, 3));
     await nextTurn();
     stream.end(bytes.subarray(3));
-    await expect(reader.waitFor('нет такой')).rejects.toThrow('поток закончился');
-    expect(lines).toEqual(['конец']);
+    await expect(reader.waitFor('no such line')).rejects.toThrow('the stream ended');
+    expect(lines).toEqual(['τελος']);
   });
 
-  it('пустой образец — отказ: пустая подстрока совпала бы с первой же строкой', async () => {
+  it('an empty pattern is refused: an empty substring would match the very first line', async () => {
     const stream = new PassThrough();
-    stream.write('что угодно\n');
-    await expect(waitForLine(stream, '')).rejects.toThrow('образец строки пуст');
+    stream.write('anything\n');
+    await expect(waitForLine(stream, '')).rejects.toThrow('the line pattern is empty');
     await expect(LineReader.of(stream).waitFor('')).rejects.toThrow(TypeError);
-    expect(await waitForLine(stream, 'что угодно')).toBe('что угодно');
+    expect(await waitForLine(stream, 'anything')).toBe('anything');
   });
 
-  it('длинная строка мелкими кусками — линейная работа: время потока на куски ~ как на один кусок', async () => {
-    // Доля, а не порог в мс: процессорное время ЭТОГО потока на 8 МиБ кусками по 8 КиБ против 8 МиБ одним
-    // куском. Прежняя склейка `хвост + кусок` и разбиение всего хвоста на каждом куске давали квадрат: по
-    // замеру — больше чем в 100 раз; линейная — около 1–3 раз. Отношение от скорости машины не зависит.
+  it('a long line in small chunks is linear work: the thread time for chunks ~ as for one chunk', async () => {
+    // A share, not a threshold in ms: the CPU time of THIS thread for 8 MiB in chunks of 8 KiB versus 8 MiB in one
+    // chunk. The old joining `tail + chunk` and splitting the whole tail on each chunk gave a square: by
+    // measurement — more than 100 times; the linear one — about 1–3 times. The ratio does not depend on the machine's speed.
     const text = 'y'.repeat(8 * 1024 * 1024);
     const cpu = (): number => {
       const usage = process.threadCpuUsage();

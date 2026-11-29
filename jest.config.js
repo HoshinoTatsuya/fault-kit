@@ -1,18 +1,18 @@
 /**
- * Полный набор запускается ТОЛЬКО через `pnpm test` (jest-groups: группы
- * ≤300 тестов, ≤2 воркера, последовательно). Прямой `jest` — для одного-двух
- * файлов и тоже с --maxWorkers=2.
+ * The full suite is run ONLY via `pnpm test` (jest-groups: groups of
+ * ≤300 tests, ≤2 workers, sequentially). Plain `jest` is for one or two
+ * files, and also with --maxWorkers=2.
  *
- * Примитивы пакета НАМЕРЕННО производят зависания (замёрзший прокси, молчащий
- * DNS, пауза Redis, держатели транзакций). Поэтому у каждой спеки потолок
- * (`testTimeout`, длинные — со своим), а `forceExit` не даёт забытому хэндлу
- * держать процесс после прогона. Утечки хэндлов при этом не прячутся: их
- * ловят спеки ресурсов (сравнение `process.getActiveResourcesInfo()` до и
- * после `close()`), а не ожидание выхода jest.
+ * The package's primitives produce hangs ON PURPOSE (a frozen proxy, a silent
+ * DNS, a Redis pause, transaction holders). That is why every spec has a ceiling
+ * (`testTimeout`, long ones — their own), and `forceExit` does not let a forgotten handle
+ * hold the process after the run. Handle leaks are not hidden by this: they are
+ * caught by the resource specs (comparing `process.getActiveResourcesInfo()` before and
+ * after `close()`), not by waiting for jest to exit.
  *
- * Спеки `src/process/` шлют сигналы процессам и идут ТОЛЬКО в одноразовом
- * Linux-контейнере (`pnpm run test:process`, конфиг jest.process.config.js):
- * здесь каталог исключён, и прямой jest на хосте их не запустит.
+ * The `src/process/` specs send signals to processes and run ONLY in a throwaway
+ * Linux container (`pnpm run test:process`, the config jest.process.config.js):
+ * the directory is excluded here, and plain jest on the host will not run them.
  */
 /** @type {import('jest').Config} */
 module.exports = {

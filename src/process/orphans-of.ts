@@ -3,25 +3,25 @@ import { listProcesses } from './list-processes';
 import type { ProcessInfo } from './process-info.type';
 
 /**
- * Что осталось живым от процесса после его завершения: члены его группы
- * процессов (pgid = pid; группа своя у процесса, запущенного с
- * `detached: true`, — так запускает `spawnBehindShell`) и процессы из
- * снимка `tracked` (`descendantsOf`, снятый, пока дерево работало), которые
- * всё ещё живы — тот же pid и тот же момент старта.
+ * What stayed alive of a process after it ended: the members of its process
+ * group (pgid = pid; a process started with `detached: true` has its own group —
+ * that is how `spawnBehindShell` starts it) and the processes from the
+ * `tracked` snapshot (`descendantsOf`, taken while the tree was running) that
+ * are still alive — the same pid and the same start time.
  *
- * Только группа — ловушка: потомок, ушедший в свою сессию (`detached: true`
- * у запускающего его раннера), группу покидает, и сирота среди ВЕРНО
- * выглядящих «ноль сирот» не виден. Снимок закрывает это; без снимка
- * результат — нижняя граница. Зомби не считаются: они уже не работают.
+ * The group alone is a trap: a descendant that went into its own session (`detached: true`
+ * at the runner that starts it) leaves the group, and an orphan among CORRECT-
+ * looking "zero orphans" is not visible. The snapshot covers this; without the snapshot
+ * the result is a lower bound. Zombies do not count: they no longer work.
  *
- * `exited: true` — процесс `pid` точно завершён и подобран. Тогда номер его
- * группы мог опустеть и достаться чужому лидеру (а тот — выйти, оставив
- * своих членов): по группе не считается никто, только по снимку `tracked`.
- * `exited` функцией — спрашивается и после чтения таблицы: подбор посреди
- * асинхронного чтения освобождает номер группы, и флаг, снятый до него, устарел.
- * `exited: true` без снимка — отказ: ответ «сирот нет» был бы не проверкой,
- * а пустой выборкой. Пределы точности — в README («Чего поиск сирот не
- * различает»).
+ * `exited: true` — the process `pid` has definitely ended and been reaped. Then the number of its
+ * group may have become empty and gone to a foreign leader (and that one may have exited, leaving
+ * its members): nobody is counted by the group, only by the `tracked` snapshot.
+ * `exited` as a function — it is asked after the table read too: a reap in the middle of an
+ * asynchronous read frees the group number, and a flag taken before it is stale.
+ * `exited: true` without a snapshot is a refusal: the answer "no orphans" would not be a check
+ * but an empty selection. The limits of precision are in README.ru.md (the section on what the
+ * orphan search cannot distinguish).
  */
 export const orphansOf = async (
   pid: number,
@@ -32,8 +32,8 @@ export const orphansOf = async (
 ): Promise<readonly ProcessInfo[]> => {
   const refuse = (): never => {
     throw new TypeError(
-      `процесс ${pid} подобран, снимка нет: членов его бывшей группы не отличить от чужих — ` +
-        'снимите descendantsOf, пока он работает, и передайте в tracked',
+      `process ${pid} is reaped, there is no snapshot: members of its former group cannot be told from others — ` +
+        'take descendantsOf while it is running and pass it in tracked',
     );
   };
   const exited = (): boolean =>
@@ -43,8 +43,8 @@ export const orphansOf = async (
     refuse();
   }
   const table = await listProcesses();
-  // Функция `exited` спрашивается и ПОСЛЕ чтения таблицы (в том же такте, что выборка):
-  // процесс, подобранный посреди чтения, освободил номер группы.
+  // The `exited` function is asked AFTER the table read too (in the same tick as the selection):
+  // a process reaped in the middle of the read freed the group number.
   const groupIsOurs = !exited();
   if (!groupIsOurs && untracked) {
     refuse();
