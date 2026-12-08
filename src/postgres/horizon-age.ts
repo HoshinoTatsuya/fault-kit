@@ -79,7 +79,10 @@ import type { Queryable } from './queryable.type';
  *   then reads `lost` (slotfuncs.c l.321-322, l.344-371). Limit: a standby may stream from such a
  *   slot again on 16 (the walsender does not refuse it and `PhysicalConfirmReceivedLocation` sets
  *   `restart_lsn` again, walsender.c l.2110-2113); while it is connected the row reads `unreserved`
- *   and nothing in the view tells it from a valid slot, so it is counted.
+ *   and nothing in the view tells it from a valid slot, so it is counted. Once disconnected it reads
+ *   `lost` with a `restart_lsn`, exactly like a physical slot whose WAL is gone but which is not
+ *   invalidated yet, so that short window is excluded for physical slots. A logical slot reading
+ *   `lost` with `conflicting` false is not invalidated yet and is counted.
  * - 15 (neither column): a slot is invalidated exactly when `invalidated_at` is set and
  *   `restart_lsn` is not (slot.c l.924-925, set so at l.1364-1365), and the view shows exactly
  *   that as `restart_lsn` null with `wal_status = 'lost'` (slotfuncs.c l.321-322, l.372); a slot

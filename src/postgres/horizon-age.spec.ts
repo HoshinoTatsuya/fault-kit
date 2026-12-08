@@ -283,7 +283,8 @@ describe('horizonAge: replication slots (scope and invalidation)', () => {
         ('rows-removed-acquired', ${here}, ${xmin}, ${xmin}, 'unreserved', '0/1'::pg_lsn, true),
         ('wal-removed-logical', ${here}, ${xmin}, ${xmin}, 'lost', NULL::pg_lsn, true),
         ('wal-removed-physical', NULL::name, ${xmin}, NULL::xid, 'lost', NULL::pg_lsn, NULL::boolean),
-        ('wal-removed-physical-restarted', NULL::name, ${xmin}, NULL::xid, 'lost', '0/1'::pg_lsn, NULL::boolean)
+        ('wal-removed-physical-restarted', NULL::name, ${xmin}, NULL::xid, 'lost', '0/1'::pg_lsn, NULL::boolean),
+        ('wal-gone-not-invalidated-logical', ${here}, ${xmin}, ${xmin}, 'lost', '0/1'::pg_lsn, false)
       ) AS v(slot_name, database, xmin, catalog_xmin, wal_status, restart_lsn, conflicting)`);
     // + conflicting, invalidation_reason
     await client.query(`CREATE TEMP VIEW slots_17 AS
@@ -339,7 +340,7 @@ describe('horizonAge: replication slots (scope and invalidation)', () => {
   it('every invalidation fixture slot has an xmin, so only the invalidation marker can drop it', async () => {
     for (const [view, count] of [
       ['slots_15', 5],
-      ['slots_16', 6],
+      ['slots_16', 7],
       ['slots_17', 6],
     ] as const) {
       const { rows } = await shaped(view).query(
@@ -354,7 +355,13 @@ describe('horizonAge: replication slots (scope and invalidation)', () => {
   });
 
   it('16: conflicting marks an invalidated logical slot whatever wal_status says; a physical one is invalidated by wal_status lost', async () => {
-    expect(await slotIds('slots_16')).toEqual(['valid-logical', 'valid-physical']);
+    // 'wal-gone-not-invalidated-logical' reads 'lost' with conflicting false: its WAL is gone but it is not
+    // invalidated yet, so slot.c still applies its xmin. A wal_status test on a logical slot would drop it.
+    expect(await slotIds('slots_16')).toEqual([
+      'valid-logical',
+      'valid-physical',
+      'wal-gone-not-invalidated-logical',
+    ]);
   });
 
   it('17+: invalidation_reason marks an invalidated slot whatever wal_status and conflicting say', async () => {

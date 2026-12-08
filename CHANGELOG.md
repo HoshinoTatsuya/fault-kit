@@ -33,8 +33,10 @@ with the pre-1.0 rule that a minor version may break the API (each such version 
   16, and a physical slot there reads `wal_status = 'lost'`; on 15 a null `restart_lsn` with
   `wal_status = 'lost'`. `wal_status` alone is not enough on 16+: a slot invalidated as `rows_removed`,
   `wal_level_insufficient` or `idle_timeout` keeps its `restart_lsn` and reads `unreserved` while a
-  process has it acquired. Limit: on 16 a physical slot invalidated by removed WAL that a standby
-  streams from again reads like a valid slot while connected, and is counted.
+  process has it acquired. Limits, on 16 and for physical slots only: a physical slot invalidated by
+  removed WAL that a standby streams from again reads like a valid slot while connected, and is counted;
+  once disconnected it reads `lost` with a `restart_lsn` exactly like a physical slot whose WAL is gone
+  but which is not invalidated yet, so the latter is excluded for that short window.
 - `horizonAge` counts a replication slot by its `xmin` only, whatever its database. It counted slots of
   the current database or none by `greatest(age(xmin), age(catalog_xmin))`, which matched the server
   in neither direction: PostgreSQL applies the `xmin` of every slot of the cluster to the data horizon
