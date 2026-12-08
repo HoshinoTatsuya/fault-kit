@@ -192,7 +192,7 @@ describe('terminateBackends on a real Postgres', () => {
   });
 
   it.each([['130012'], ['140019']])(
-    'a server older than 15 (%s) — a refusal with an explanation: Postgres 15–18 are supported',
+    'a server older than 15 (%s) — a refusal with an explanation: Postgres 15–19 are supported',
     async (version) => {
       const queries: string[] = [];
       const old = {
@@ -202,7 +202,7 @@ describe('terminateBackends on a real Postgres', () => {
         },
       };
       await expect(terminateBackends(old, { applicationName: 'x' })).rejects.toThrow(
-        'requires Postgres 15+ (supported: 15–18)',
+        'requires Postgres 15+ (supported: 15–19)',
       );
       expect(queries).toHaveLength(1);
     },

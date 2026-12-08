@@ -10,13 +10,19 @@ permissions:
 
 jobs:
   check:
+    name: check (PostgreSQL ${{ matrix.postgres }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    # Every supported Postgres major runs the whole job (17 is also the local default and the release one).
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['15', '16', '17', '18', '19']
     # Specs need real Postgres and Redis; with these URLs set, scripts/with-postgres.sh and
     # scripts/with-redis.sh do not start their own containers.
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:${{ matrix.postgres }}-alpine
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -49,7 +55,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: jest-reports-check
+          name: jest-reports-check-pg${{ matrix.postgres }}
           path: .jest-report*.json
           if-no-files-found: ignore
 

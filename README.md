@@ -19,7 +19,7 @@ the same before and after.
 | `@hoshinotatsuya/fault-kit` | assertions without wall clocks: deadline and window, multisets, event-loop turns (`turnsDuring`) | — |
 | `@hoshinotatsuya/fault-kit/tcp` | `FaultProxy`: `freeze`/`thaw`, `drop`, `latency`, `blackholeNew`, counters | — |
 | `@hoshinotatsuya/fault-kit/dns` | `FakeDnsServer` (UDP + TCP): records, silence, delay; `dockerDnsArgs` for getaddrinfo | — |
-| `@hoshinotatsuya/fault-kit/postgres` | `holdSnapshot`, `holdWriter`, `holdLock`, `idleInTransaction`, `terminateBackends`, `horizonAge` | `pg`, Postgres 15–18 |
+| `@hoshinotatsuya/fault-kit/postgres` | `holdSnapshot`, `holdWriter`, `holdLock`, `idleInTransaction`, `terminateBackends`, `horizonAge` | `pg`, Postgres 15–19 |
 | `@hoshinotatsuya/fault-kit/redis` | `RedisFaults.pause`/`killClients`, `slowRedis` | any client with `call()` (e.g. ioredis), Redis 6.2+ |
 | `@hoshinotatsuya/fault-kit/process` | `spawnBehindShell`, `orphansOf`, `descendantsOf`, `SigtermIgnorer`, `waitForLine`/`LineReader` | Linux or macOS |
 
@@ -242,7 +242,7 @@ it('holders, horizon and backend termination', async () => {
 - `horizonAge(pool)` → `{ age, holders }`: client backends of the current database, prepared
   transactions and slots (`includeBackground: true` adds autovacuum and workers). Under a role
   without `pg_read_all_stats` a foreign holder is still counted (`hidden: true`).
-- Proven on Postgres 15, 16, 17 and 18: VACUUM removes 0 of 500 dead rows under `holdSnapshot` and
+- Proven on Postgres 15, 16, 17, 18 and 19: VACUUM removes 0 of 500 dead rows under `holdSnapshot` and
   all 500 after `release()`; `CREATE INDEX CONCURRENTLY` under `lock_timeout` fails with 55P03 under
   `holdWriter`; each lock mode is visible in `pg_locks` as itself.
 
@@ -331,7 +331,7 @@ it('a process that ignores SIGTERM', async () => {
 
 - Every primitive was checked by mutation: removing the mechanism turns its spec red by the number of
   failed tests.
-- Postgres 15–18 and Redis 7.4/8 are verified; Redis 6.2 is the theoretical minimum
+- Postgres 15–19 and Redis 7.4/8 are verified; Redis 6.2 is the theoretical minimum
   (`CLIENT PAUSE WRITE`), not run.
 - Failure messages are in English.
 

@@ -37,7 +37,7 @@ import { withOneConnection } from './with-one-connection';
  * An explicit `pid` of a connection from another database without `database`/`anyDatabase` is
  * a refusal, not an empty list: "not terminated because it is in another database" would otherwise
  * be indistinguishable from "already dead". A server older than 15 is a refusal (supported are
- * Postgres 15–18).
+ * Postgres 15–19).
  */
 export const terminateBackends = async (
   connection: Queryable | PgPool,
@@ -91,7 +91,7 @@ export const terminateBackends = async (
       )?.v,
     );
     if (!(version >= 150_000)) {
-      throw new Error(`terminateBackends requires Postgres 15+ (supported: 15–18), the server is ${version}`);
+      throw new Error(`terminateBackends requires Postgres 15+ (supported: 15–19), the server is ${version}`);
     }
     const candidates = (
       await queryable.query(

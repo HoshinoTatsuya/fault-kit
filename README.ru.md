@@ -19,7 +19,7 @@
 | `@hoshinotatsuya/fault-kit` | утверждения без стенных часов: дедлайн и окно, мультимножества, обороты цикла событий (`turnsDuring`) | — |
 | `@hoshinotatsuya/fault-kit/tcp` | `FaultProxy`: `freeze`/`thaw`, `drop`, `latency`, `blackholeNew`, счётчики | — |
 | `@hoshinotatsuya/fault-kit/dns` | `FakeDnsServer` (UDP + TCP): адреса, молчание, задержка; `dockerDnsArgs` для getaddrinfo | — |
-| `@hoshinotatsuya/fault-kit/postgres` | `holdSnapshot`, `holdWriter`, `holdLock`, `idleInTransaction`, `terminateBackends`, `horizonAge` | `pg`, Postgres 15–18 |
+| `@hoshinotatsuya/fault-kit/postgres` | `holdSnapshot`, `holdWriter`, `holdLock`, `idleInTransaction`, `terminateBackends`, `horizonAge` | `pg`, Postgres 15–19 |
 | `@hoshinotatsuya/fault-kit/redis` | `RedisFaults.pause`/`killClients`, `slowRedis` | любой клиент с `call()` (например, ioredis), Redis 6.2+ |
 | `@hoshinotatsuya/fault-kit/process` | `spawnBehindShell`, `orphansOf`, `descendantsOf`, `SigtermIgnorer`, `waitForLine`/`LineReader` | Linux или macOS |
 
@@ -241,7 +241,7 @@ it('holders, horizon and backend termination', async () => {
 - `horizonAge(pool)` → `{ age, holders }`: клиентские соединения текущей базы, подготовленные
   транзакции и слоты (`includeBackground: true` — ещё autovacuum и воркеры). Под ролью без
   `pg_read_all_stats` чужой держатель всё равно засчитывается (`hidden: true`).
-- Доказано на Postgres 15, 16, 17 и 18: под `holdSnapshot` VACUUM убирает 0 из 500 мёртвых строк, после
+- Доказано на Postgres 15, 16, 17, 18 и 19: под `holdSnapshot` VACUUM убирает 0 из 500 мёртвых строк, после
   `release()` — все 500; `CREATE INDEX CONCURRENTLY` под `lock_timeout` при `holdWriter` падает с
   55P03; каждый режим блокировки виден в `pg_locks` именно им.
 
@@ -329,7 +329,7 @@ it('a process that ignores SIGTERM', async () => {
 ## Гарантии и пределы
 
 - Каждый примитив проверен мутацией: снятие механизма делает его спеку красной по числу упавших тестов.
-- Проверены Postgres 15–18 и Redis 7.4/8; Redis 6.2 — теоретический минимум (`CLIENT PAUSE WRITE`),
+- Проверены Postgres 15–19 и Redis 7.4/8; Redis 6.2 — теоретический минимум (`CLIENT PAUSE WRITE`),
   не запускался.
 - Тексты отказов — на английском.
 

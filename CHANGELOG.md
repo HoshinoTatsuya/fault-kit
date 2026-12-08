@@ -5,6 +5,16 @@ All notable changes to this package are documented here. The format follows
 with the pre-1.0 rule that a minor version may break the API (each such version has a
 **Migration** section).
 
+## [0.4.1] — 2026-12-08
+
+### Changed
+- PostgreSQL 19 is supported: the full suite passes on 19.0, including the `holdSnapshot` VACUUM proof
+  (0 of 500 dead rows removed under the holder, all 500 after `release()`), `CREATE INDEX CONCURRENTLY`
+  failing with 55P03 under `holdWriter` and each lock mode visible in `pg_locks` as itself.
+- The `terminateBackends` refusal for a server older than 15 now names 15–19 as supported
+  (`requires Postgres 15+ (supported: 15–19)`).
+- CI runs the `check` job on Postgres 15, 16, 17, 18 and 19 (it ran only 17 before).
+
 ## [0.4.0] — 2026-11-29
 
 ### Changed (breaking)
