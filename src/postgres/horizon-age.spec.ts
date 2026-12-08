@@ -237,3 +237,123 @@ describe('horizonAge: processes without a database', () => {
     }
   });
 });
+
+/**
+ * Invalidated slots are substituted: making a real one needs WAL removal past `max_slot_wal_keep_size`
+ * or a standby, and the view shows the slot by a different column on each version. So
+ * `pg_catalog.pg_replication_slots` is redirected to a temporary view with fixture rows in the shape of
+ * each version: 15 (neither `conflicting` nor `invalidation_reason`), 16 (`conflicting`), 17+
+ * (`conflicting` and `invalidation_reason`). Each shape has a valid slot that counts and invalidated
+ * slots that do not, including the rows where a weaker marker would decide wrongly: on 16+ an
+ * invalidated slot acquired by a process reads `wal_status = 'unreserved'`, on 17+ `conflicting` is
+ * false for `wal_removed` and null for a physical slot. The real view's shape is asserted against the
+ * server version, so the fixtures follow what the server shows.
+ */
+describe('horizonAge: invalidated replication slots', () => {
+  let db: Awaited<ReturnType<typeof freshDatabase>>;
+  let client: Client;
+
+  const xmin = '(pg_catalog.pg_snapshot_xmin(pg_catalog.pg_current_snapshot())::text)::xid';
+  const here = 'pg_catalog.current_database()';
+
+  beforeAll(async () => {
+    db = await freshDatabase();
+    client = new Client({ connectionString: db.url });
+    await client.connect();
+    // slot_name, database, xmin, catalog_xmin, wal_status, restart_lsn
+    await client.query(`CREATE TEMP VIEW slots_15 AS
+      SELECT * FROM (VALUES
+        ('valid', NULL::name, ${xmin}, NULL::xid, 'reserved', '0/1'::pg_lsn),
+        ('no-wal-reserved', NULL::name, ${xmin}, NULL::xid, NULL, NULL::pg_lsn),
+        ('lost-with-restart-lsn', NULL::name, ${xmin}, NULL::xid, 'lost', '0/1'::pg_lsn),
+        ('invalidated', NULL::name, ${xmin}, NULL::xid, 'lost', NULL::pg_lsn),
+        ('invalidated-logical', ${here}, NULL::xid, ${xmin}, 'lost', NULL::pg_lsn)
+      ) AS v(slot_name, database, xmin, catalog_xmin, wal_status, restart_lsn)`);
+    // + conflicting (null for a physical slot)
+    await client.query(`CREATE TEMP VIEW slots_16 AS
+      SELECT * FROM (VALUES
+        ('valid-logical', ${here}, NULL::xid, ${xmin}, 'reserved', '0/1'::pg_lsn, false),
+        ('valid-physical', NULL::name, ${xmin}, NULL::xid, 'reserved', '0/1'::pg_lsn, NULL::boolean),
+        ('rows-removed-acquired', ${here}, NULL::xid, ${xmin}, 'unreserved', '0/1'::pg_lsn, true),
+        ('wal-removed-logical', ${here}, NULL::xid, ${xmin}, 'lost', NULL::pg_lsn, true),
+        ('wal-removed-physical', NULL::name, ${xmin}, NULL::xid, 'lost', NULL::pg_lsn, NULL::boolean),
+        ('wal-removed-physical-restarted', NULL::name, ${xmin}, NULL::xid, 'lost', '0/1'::pg_lsn, NULL::boolean)
+      ) AS v(slot_name, database, xmin, catalog_xmin, wal_status, restart_lsn, conflicting)`);
+    // + conflicting, invalidation_reason
+    await client.query(`CREATE TEMP VIEW slots_17 AS
+      SELECT * FROM (VALUES
+        ('valid-logical', ${here}, NULL::xid, ${xmin}, 'reserved', '0/1'::pg_lsn, false, NULL::text),
+        ('valid-physical', NULL::name, ${xmin}, NULL::xid, 'unreserved', '0/1'::pg_lsn, NULL::boolean, NULL::text),
+        ('rows-removed-acquired', ${here}, NULL::xid, ${xmin}, 'unreserved', '0/1'::pg_lsn, true, 'rows_removed'),
+        ('wal-removed-logical', ${here}, NULL::xid, ${xmin}, 'lost', NULL::pg_lsn, false, 'wal_removed'),
+        ('idle-timeout-physical-acquired', NULL::name, ${xmin}, NULL::xid, 'unreserved', '0/1'::pg_lsn, NULL::boolean, 'idle_timeout')
+      ) AS v(slot_name, database, xmin, catalog_xmin, wal_status, restart_lsn, conflicting, invalidation_reason)`);
+  });
+
+  afterAll(async () => {
+    await client.end();
+    await db.drop();
+  });
+
+  const shaped = (view: string): Queryable => ({
+    query: (text, values) =>
+      client.query(text.replaceAll('pg_catalog.pg_replication_slots', `pg_temp.${view}`), values),
+  });
+  const slotIds = async (view: string): Promise<string[]> =>
+    (await horizonAge(shaped(view))).holders
+      .filter((holder) => holder.kind === 'slot')
+      .map((holder) => holder.id)
+      .sort();
+
+  it("the fixtures follow the real view: its columns match the server version's shape", async () => {
+    const { rows } = await client.query(
+      `SELECT pg_catalog.current_setting('server_version_num')::int AS version,
+              pg_catalog.array_agg(attname::text ORDER BY attname) AS columns
+         FROM pg_catalog.pg_attribute
+        WHERE attrelid = 'pg_catalog.pg_replication_slots'::regclass AND attnum > 0 AND NOT attisdropped`,
+    );
+    const { version, columns } = rows[0] as { version: number; columns: string[] };
+    expect(columns).toEqual(
+      expect.arrayContaining(['slot_name', 'database', 'xmin', 'catalog_xmin', 'wal_status', 'restart_lsn']),
+    );
+    expect(columns.includes('conflicting')).toBe(version >= 160000);
+    expect(columns.includes('invalidation_reason')).toBe(version >= 170000);
+  });
+
+  it('every fixture slot has a horizon to hold and belongs to this database or none', async () => {
+    for (const [view, count] of [
+      ['slots_15', 5],
+      ['slots_16', 6],
+      ['slots_17', 5],
+    ] as const) {
+      const { rows } = await shaped(view).query(
+        `SELECT pg_catalog.count(*)::int AS n FROM pg_catalog.pg_replication_slots
+          WHERE (xmin IS NOT NULL OR catalog_xmin IS NOT NULL)
+            AND (database IS NULL OR database = pg_catalog.current_database())`,
+      );
+      expect(rows).toEqual([{ n: count }]);
+    }
+  });
+
+  it('15: a slot with a null restart_lsn and wal_status lost is invalidated and does not count; the others do', async () => {
+    expect(await slotIds('slots_15')).toEqual(['lost-with-restart-lsn', 'no-wal-reserved', 'valid']);
+  });
+
+  it('16: conflicting marks an invalidated logical slot whatever wal_status says; a physical one is invalidated by wal_status lost', async () => {
+    expect(await slotIds('slots_16')).toEqual(['valid-logical', 'valid-physical']);
+  });
+
+  it('17+: invalidation_reason marks an invalidated slot whatever wal_status and conflicting say', async () => {
+    expect(await slotIds('slots_17')).toEqual(['valid-logical', 'valid-physical']);
+  });
+
+  it('a counted slot keeps its age; an invalidated one is not in the report at all', async () => {
+    const report = await horizonAge(shaped('slots_17'));
+    const slots = report.holders.filter((holder) => holder.kind === 'slot');
+    expect(slots).toHaveLength(2);
+    for (const slot of slots) {
+      expect(slot.age).toBeGreaterThanOrEqual(0);
+      expect(slot).toMatchObject({ applicationName: null, state: null, backendType: null, hidden: false });
+    }
+  });
+});

@@ -35,6 +35,35 @@ import type { Queryable } from './queryable.type';
  * shows no database until its startup ends and may carry a `backend_xmin` from reading the
  * catalogs: counting it would make any connection to any database of the server a holder of
  * this one. The autovacuum launcher reads `pg_database` with a snapshot the same way.
+ *
+ * An INVALIDATED slot does not hold the horizon, although `pg_replication_slots` keeps showing
+ * its `xmin`/`catalog_xmin` (copied from `slot->data` regardless of invalidation) and their age
+ * only grows: `ReplicationSlotsComputeRequiredXmin` in `src/backend/replication/slot.c` skips it
+ * ("invalidated slots need not apply"; REL_15_STABLE l.924-930, REL_16_STABLE l.926-931,
+ * REL_17_STABLE l.1139-1144, REL_18_STABLE l.1201-1205, REL_19_STABLE l.1280-1284). Which view
+ * column marks such a slot differs by version (`pg_get_replication_slots` in
+ * `src/backend/replication/slotfuncs.c`), so the shape of the row picks the test (`to_jsonb` of the
+ * row: a column the server lacks is an absent key, not an error):
+ * - 17+ (`invalidation_reason` exists): invalidated exactly when it is not null — it is null only
+ *   for `RS_INVAL_NONE` (REL_17_STABLE l.418/435, REL_18_STABLE l.420/437, REL_19_STABLE l.449/466).
+ *   `wal_status` is NOT enough there: a slot invalidated as `rows_removed`, `wal_level_insufficient`
+ *   or `idle_timeout` keeps its `restart_lsn` (only `RS_INVAL_WAL_REMOVED` clears it: REL_17_STABLE
+ *   slot.c l.1711-1712, REL_19_STABLE l.2088-2091), and `wal_status` of an invalidated slot with a
+ *   `restart_lsn` reads `unreserved`, not `lost`, while a process has it acquired (REL_17_STABLE
+ *   slotfuncs.c l.364-379). Nor is `conflicting`: on 17+ it is true only for `rows_removed` and
+ *   `wal_level_insufficient`.
+ * - 16 (`conflicting` exists, `invalidation_reason` does not): for a logical slot `conflicting` is
+ *   true for ANY invalidation cause (REL_16_STABLE slotfuncs.c l.405-413), so it is the marker. A
+ *   physical slot (`conflicting` null) can be invalidated only by removed WAL (`RS_INVAL_HORIZON`
+ *   and `RS_INVAL_WAL_LEVEL` apply only to logical slots, slot.c l.1436-1454), and its `wal_status`
+ *   then reads `lost` (slotfuncs.c l.321-322, l.344-371). Limit: a standby may stream from such a
+ *   slot again on 16 (the walsender does not refuse it and `PhysicalConfirmReceivedLocation` sets
+ *   `restart_lsn` again, walsender.c l.2110-2113); while it is connected the row reads `unreserved`
+ *   and nothing in the view tells it from a valid slot, so it is counted.
+ * - 15 (neither column): a slot is invalidated exactly when `invalidated_at` is set and
+ *   `restart_lsn` is not (slot.c l.924-925, set so at l.1364-1365), and the view shows exactly
+ *   that as `restart_lsn` null with `wal_status = 'lost'` (slotfuncs.c l.321-322, l.372); a slot
+ *   without reserved WAL has a null `restart_lsn` and a null `wal_status` and still counts.
  */
 export const horizonAge = async (
   queryable: Queryable,
@@ -61,9 +90,17 @@ export const horizonAge = async (
          FROM pg_catalog.pg_prepared_xacts WHERE database = pg_catalog.current_database()
        UNION ALL
        SELECT 'slot', slot_name::text, greatest(pg_catalog.age(xmin), pg_catalog.age(catalog_xmin))::int, NULL, NULL, NULL, false
-         FROM pg_catalog.pg_replication_slots
+         FROM (SELECT s.slot_name, s.database, s.xmin, s.catalog_xmin, s.wal_status, s.restart_lsn,
+                      pg_catalog.to_jsonb(s) AS j
+                 FROM pg_catalog.pg_replication_slots s) slots
         WHERE (xmin IS NOT NULL OR catalog_xmin IS NOT NULL)
           AND (database IS NULL OR database = pg_catalog.current_database())
+          AND CASE
+                WHEN j -> 'invalidation_reason' IS NOT NULL THEN j ->> 'invalidation_reason' IS NULL
+                WHEN j -> 'conflicting' IS NOT NULL AND database IS NOT NULL THEN j ->> 'conflicting' IS DISTINCT FROM 'true'
+                WHEN j -> 'conflicting' IS NOT NULL THEN wal_status IS DISTINCT FROM 'lost'
+                ELSE wal_status IS DISTINCT FROM 'lost' OR restart_lsn IS NOT NULL
+              END
      ) holders
      ORDER BY age DESC, kind, id`,
     [options.includeBackground === true],

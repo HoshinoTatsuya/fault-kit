@@ -25,6 +25,16 @@ with the pre-1.0 rule that a minor version may break the API (each such version 
   PostgreSQL counts a process for a database's data horizon by its database, and only a walsender
   without a database (hot_standby_feedback) holds every database. Starting autovacuum workers and the
   autovacuum launcher with a snapshot no longer count either.
+- `horizonAge` no longer reports an invalidated replication slot as a holder. `pg_replication_slots`
+  keeps showing the `xmin`/`catalog_xmin` of an invalidated slot and their age only grows, but
+  PostgreSQL leaves such a slot out of the horizon (`ReplicationSlotsComputeRequiredXmin`: "invalidated
+  slots need not apply"), so the report named a holder that held nothing. The marker follows the
+  server's view: `invalidation_reason` is not null on 17+; `conflicting` is true for a logical slot on
+  16, and a physical slot there reads `wal_status = 'lost'`; on 15 a null `restart_lsn` with
+  `wal_status = 'lost'`. `wal_status` alone is not enough on 16+: a slot invalidated as `rows_removed`,
+  `wal_level_insufficient` or `idle_timeout` keeps its `restart_lsn` and reads `unreserved` while a
+  process has it acquired. Limit: on 16 a physical slot invalidated by removed WAL that a standby
+  streams from again reads like a valid slot while connected, and is counted.
 - Tests: the `horizonAge` specs with `includeBackground: true` no longer compare an exact list built
   from the real `pg_stat_activity`, where a real autovacuum worker visiting the test's fresh database
   would add a row and fail the run. They assert the rows the test controls (substituted pids, the
