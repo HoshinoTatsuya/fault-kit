@@ -240,8 +240,11 @@ it('holders, horizon and backend termination', async () => {
   failure. An empty filter or an empty string condition is refused; walsenders are never terminated.
   Needs `pg_signal_backend` or the victim's role.
 - `horizonAge(pool)` → `{ age, holders }`: client backends of the current database, prepared
-  transactions and slots (`includeBackground: true` adds autovacuum and workers). Under a role
-  without `pg_read_all_stats` a foreign holder is still counted (`hidden: true`).
+  transactions and slots (`includeBackground: true` adds autovacuum, workers and walsenders). Under a
+  role without `pg_read_all_stats` a foreign holder is still counted (`hidden: true`). A process
+  without a database counts only if it is a walsender (with hot_standby_feedback it holds every
+  database): a connection that is still starting has no database yet and often a snapshot, and is
+  not a holder of this database.
 - Proven on Postgres 15, 16, 17, 18 and 19: VACUUM removes 0 of 500 dead rows under `holdSnapshot` and
   all 500 after `release()`; `CREATE INDEX CONCURRENTLY` under `lock_timeout` fails with 55P03 under
   `holdWriter`; each lock mode is visible in `pg_locks` as itself.

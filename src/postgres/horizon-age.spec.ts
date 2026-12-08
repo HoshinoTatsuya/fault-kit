@@ -72,3 +72,99 @@ describe('horizonAge: background processes', () => {
     }
   });
 });
+
+/**
+ * Rows without a database (`datname` empty) are substituted the same way: a temporary view on
+ * top of the real `pg_stat_activity` adds them with a snapshot, a second one on top of the real
+ * `pg_stat_replication` adds the pid of a hidden walsender. The forbidden rows are what a server
+ * shows while connections to other databases start: a client backend in `state = 'starting'`
+ * has no database yet and may carry a `backend_xmin` (seen on 19.0 in CI). A real holder of this
+ * database comes from `holdSnapshot`.
+ */
+describe('horizonAge: processes without a database', () => {
+  const STARTING_CLIENT = '999901';
+  const STARTING_HIDDEN = '999902';
+  const HIDDEN_WITH_ROLE = '999903';
+  const LAUNCHER = '999904';
+  const WALSENDER = '999905';
+  const HIDDEN_WALSENDER = '999906';
+
+  let db: Awaited<ReturnType<typeof freshDatabase>>;
+  let client: Client;
+  let substituted: Queryable;
+
+  beforeAll(async () => {
+    db = await freshDatabase();
+    client = new Client({ connectionString: db.url });
+    await client.connect();
+    const xmin = '(pg_catalog.pg_snapshot_xmin(pg_catalog.pg_current_snapshot())::text)::xid';
+    await client.query(`CREATE TEMP VIEW activity_without_database AS
+      SELECT pid, backend_xmin, backend_xid, application_name, state, datname, backend_type, usename FROM pg_catalog.pg_stat_activity
+      UNION ALL SELECT ${STARTING_CLIENT}, ${xmin}, NULL::xid, '', 'starting', NULL::name, 'client backend', NULL::name
+      UNION ALL SELECT ${STARTING_HIDDEN}, ${xmin}, NULL::xid, '', NULL, NULL::name, NULL, NULL::name
+      UNION ALL SELECT ${HIDDEN_WITH_ROLE}, ${xmin}, NULL::xid, '', NULL, NULL::name, NULL, 'someone'::name
+      UNION ALL SELECT ${LAUNCHER}, ${xmin}, NULL::xid, '', NULL, NULL::name, 'autovacuum launcher', NULL::name
+      UNION ALL SELECT ${WALSENDER}, ${xmin}, NULL::xid, '', 'active', NULL::name, 'walsender', 'replicator'::name
+      UNION ALL SELECT ${HIDDEN_WALSENDER}, ${xmin}, NULL::xid, '', NULL, NULL::name, NULL, 'replicator'::name`);
+    await client.query(`CREATE TEMP VIEW replication_with_hidden AS
+      SELECT pid FROM pg_catalog.pg_stat_replication UNION ALL SELECT ${HIDDEN_WALSENDER}`);
+    substituted = {
+      query: (text, values) =>
+        client.query(
+          text
+            .replaceAll('pg_catalog.pg_stat_activity', 'pg_temp.activity_without_database')
+            .replaceAll('pg_catalog.pg_stat_replication', 'pg_temp.replication_with_hidden'),
+          values,
+        ),
+    };
+  });
+
+  afterAll(async () => {
+    await client.end();
+    await db.drop();
+  });
+
+  const ids = (report: Awaited<ReturnType<typeof horizonAge>>): string[] =>
+    report.holders.map((holder) => holder.id).sort();
+
+  it('the substitution is in place: every fixture row has no database and a snapshot, the hidden walsender is in pg_stat_replication', async () => {
+    const activity = await substituted.query(
+      `SELECT pid::text AS id FROM pg_catalog.pg_stat_activity
+        WHERE pid >= 999901 AND datname IS NULL AND backend_xmin IS NOT NULL ORDER BY 1`,
+    );
+    expect((activity.rows as Array<{ id: string }>).map((row) => row.id)).toEqual([
+      STARTING_CLIENT,
+      STARTING_HIDDEN,
+      HIDDEN_WITH_ROLE,
+      LAUNCHER,
+      WALSENDER,
+      HIDDEN_WALSENDER,
+    ]);
+    const replication = await substituted.query(
+      'SELECT pid::text AS id FROM pg_catalog.pg_stat_replication WHERE pid >= 999901',
+    );
+    expect(replication.rows).toEqual([{ id: HIDDEN_WALSENDER }]);
+  });
+
+  it('by default only the real holder of this database counts: no starting client, no hidden process without a database', async () => {
+    await using held = await holdSnapshot(db.url);
+    expect(ids(await horizonAge(substituted))).toEqual([String(held.pid)]);
+  });
+
+  it('includeBackground adds the walsenders without a database (visible and hidden), not the starting connections or the launcher', async () => {
+    await using held = await holdSnapshot(db.url);
+    const report = await horizonAge(substituted, { includeBackground: true });
+    expect(ids(report)).toEqual([String(held.pid), WALSENDER, HIDDEN_WALSENDER].sort());
+    expect(report.holders.find((holder) => holder.id === WALSENDER)).toMatchObject({
+      backendType: 'walsender',
+      hidden: false,
+    });
+    expect(report.holders.find((holder) => holder.id === HIDDEN_WALSENDER)).toMatchObject({
+      backendType: null,
+      hidden: true,
+    });
+    for (const forbidden of [STARTING_CLIENT, STARTING_HIDDEN, HIDDEN_WITH_ROLE, LAUNCHER]) {
+      expect(report.holders.map((holder) => holder.id)).not.toContain(forbidden);
+    }
+  });
+});

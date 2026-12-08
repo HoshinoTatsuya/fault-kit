@@ -239,8 +239,10 @@ it('holders, horizon and backend termination', async () => {
   фильтр и пустая строка в условии — отказ; walsender не снимается. Нужен `pg_signal_backend` или та
   же роль, что у жертвы.
 - `horizonAge(pool)` → `{ age, holders }`: клиентские соединения текущей базы, подготовленные
-  транзакции и слоты (`includeBackground: true` — ещё autovacuum и воркеры). Под ролью без
-  `pg_read_all_stats` чужой держатель всё равно засчитывается (`hidden: true`).
+  транзакции и слоты (`includeBackground: true` — ещё autovacuum, воркеры и walsender'ы). Под ролью
+  без `pg_read_all_stats` чужой держатель всё равно засчитывается (`hidden: true`). Процесс без базы
+  засчитывается, только если это walsender (с hot_standby_feedback он держит все базы): соединение,
+  которое ещё стартует, базы пока не имеет и часто держит снимок, но держателем этой базы не является.
 - Доказано на Postgres 15, 16, 17, 18 и 19: под `holdSnapshot` VACUUM убирает 0 из 500 мёртвых строк, после
   `release()` — все 500; `CREATE INDEX CONCURRENTLY` под `lock_timeout` при `holdWriter` падает с
   55P03; каждый режим блокировки виден в `pg_locks` именно им.

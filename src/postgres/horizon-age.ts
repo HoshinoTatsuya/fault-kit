@@ -23,6 +23,18 @@ import type { Queryable } from './queryable.type';
  * a role are background ones, as are visible ones. A hidden holder may also turn out to be
  * a parallel worker of another role: the exact type is visible under a role with
  * `pg_read_all_stats`.
+ *
+ * A process without a database (`datname` empty) counts only if it is a walsender (visible
+ * as `walsender`, or hidden with its pid in `pg_stat_replication`): a physical walsender with
+ * hot_standby_feedback holds the horizon of every database. Other processes without a database
+ * do not hold this database's data horizon: `ComputeXidHorizons` in
+ * `src/backend/storage/ipc/procarray.c` (REL_18_STABLE) counts a proc for it only when
+ * `proc->databaseId == MyDatabaseId` or the proc has `PROC_AFFECTS_ALL_HORIZONS`, which
+ * `InitWalSender` in `src/backend/replication/walsender.c` sets only for a walsender without a
+ * database. In particular a client connection that is still starting (`state = 'starting'`)
+ * shows no database until its startup ends and may carry a `backend_xmin` from reading the
+ * catalogs: counting it would make any connection to any database of the server a holder of
+ * this one. The autovacuum launcher reads `pg_database` with a snapshot the same way.
  */
 export const horizonAge = async (
   queryable: Queryable,
@@ -36,7 +48,11 @@ export const horizonAge = async (
          FROM pg_catalog.pg_stat_activity
         WHERE pid <> pg_catalog.pg_backend_pid()
           AND (backend_xmin IS NOT NULL OR backend_xid IS NOT NULL)
-          AND (datname = pg_catalog.current_database() OR datname IS NULL)
+          AND (datname = pg_catalog.current_database()
+               OR (datname IS NULL
+                   AND (backend_type = 'walsender'
+                        OR (backend_type IS NULL
+                            AND pid IN (SELECT pid FROM pg_catalog.pg_stat_replication WHERE pid IS NOT NULL)))))
           AND ($1::boolean OR backend_type = 'client backend'
                OR (backend_type IS NULL AND usename IS NOT NULL
                    AND pid NOT IN (SELECT pid FROM pg_catalog.pg_stat_replication WHERE pid IS NOT NULL)))

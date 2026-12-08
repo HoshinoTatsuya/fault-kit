@@ -15,6 +15,17 @@ with the pre-1.0 rule that a minor version may break the API (each such version 
   (`requires Postgres 15+ (supported: 15–19)`).
 - CI runs the `check` job on Postgres 15, 16, 17, 18 and 19 (it ran only 17 before).
 
+### Fixed
+- `horizonAge` no longer counts processes without a database except walsenders. A client connection
+  that is still starting shows in `pg_stat_activity` with `state = 'starting'`, no database and
+  usually a `backend_xmin` (on 19.0, about 10 500 of 10 600 connections to another database were
+  seen so), and it was reported as a `client backend` holder of the current database while anyone
+  connected anywhere on the server. Rows without a database now count only as a visible `walsender`
+  or a hidden process whose pid is in `pg_stat_replication`, and only with `includeBackground: true`:
+  PostgreSQL counts a process for a database's data horizon by its database, and only a walsender
+  without a database (hot_standby_feedback) holds every database. Starting autovacuum workers and the
+  autovacuum launcher with a snapshot no longer count either.
+
 ## [0.4.0] — 2026-11-29
 
 ### Changed (breaking)
