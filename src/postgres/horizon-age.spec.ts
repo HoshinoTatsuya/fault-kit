@@ -286,7 +286,8 @@ describe('horizonAge: invalidated replication slots', () => {
         ('valid-physical', NULL::name, ${xmin}, NULL::xid, 'unreserved', '0/1'::pg_lsn, NULL::boolean, NULL::text),
         ('rows-removed-acquired', ${here}, NULL::xid, ${xmin}, 'unreserved', '0/1'::pg_lsn, true, 'rows_removed'),
         ('wal-removed-logical', ${here}, NULL::xid, ${xmin}, 'lost', NULL::pg_lsn, false, 'wal_removed'),
-        ('idle-timeout-physical-acquired', NULL::name, ${xmin}, NULL::xid, 'unreserved', '0/1'::pg_lsn, NULL::boolean, 'idle_timeout')
+        ('idle-timeout-physical-acquired', NULL::name, ${xmin}, NULL::xid, 'unreserved', '0/1'::pg_lsn, NULL::boolean, 'idle_timeout'),
+        ('wal-gone-not-invalidated-physical', NULL::name, ${xmin}, NULL::xid, 'lost', '0/1'::pg_lsn, NULL::boolean, NULL::text)
       ) AS v(slot_name, database, xmin, catalog_xmin, wal_status, restart_lsn, conflicting, invalidation_reason)`);
   });
 
@@ -324,7 +325,7 @@ describe('horizonAge: invalidated replication slots', () => {
     for (const [view, count] of [
       ['slots_15', 5],
       ['slots_16', 6],
-      ['slots_17', 5],
+      ['slots_17', 6],
     ] as const) {
       const { rows } = await shaped(view).query(
         `SELECT pg_catalog.count(*)::int AS n FROM pg_catalog.pg_replication_slots
@@ -344,13 +345,19 @@ describe('horizonAge: invalidated replication slots', () => {
   });
 
   it('17+: invalidation_reason marks an invalidated slot whatever wal_status and conflicting say', async () => {
-    expect(await slotIds('slots_17')).toEqual(['valid-logical', 'valid-physical']);
+    // 'wal-gone-not-invalidated-physical' reads 'lost' with no reason: its WAL is gone but the checkpointer
+    // has not invalidated it yet, so slot.c still applies its xmin. A 16-style wal_status test would drop it.
+    expect(await slotIds('slots_17')).toEqual([
+      'valid-logical',
+      'valid-physical',
+      'wal-gone-not-invalidated-physical',
+    ]);
   });
 
   it('a counted slot keeps its age; an invalidated one is not in the report at all', async () => {
     const report = await horizonAge(shaped('slots_17'));
     const slots = report.holders.filter((holder) => holder.kind === 'slot');
-    expect(slots).toHaveLength(2);
+    expect(slots).toHaveLength(3);
     for (const slot of slots) {
       expect(slot.age).toBeGreaterThanOrEqual(0);
       expect(slot).toMatchObject({ applicationName: null, state: null, backendType: null, hidden: false });
