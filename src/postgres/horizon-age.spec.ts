@@ -3,7 +3,66 @@ import { Client } from 'pg';
 import { freshDatabase } from '../testing/fresh-database';
 import { holdSnapshot } from './hold-snapshot';
 import { horizonAge } from './horizon-age';
+import type { HorizonReport } from './horizon-report.type';
 import type { Queryable } from './queryable.type';
+
+/**
+ * With `includeBackground: true` the report is built from the REAL `pg_stat_activity` too, and
+ * the server's own background processes hold the horizon at moments the test does not control:
+ * an autovacuum worker may visit the test's fresh database right then. An exact list of holders
+ * would flake on it. So the report is split: a real background process of the server (a visible
+ * connection, not a client backend, not one of the substituted pids) is dropped; everything
+ * else — the substituted rows, every client backend, every hidden connection, prepared
+ * transactions and slots — is returned (sorted ids) for an EXACT comparison. The default mode
+ * does not count background processes, so its assertions stay exact without this helper.
+ */
+const controlledHolderIds = (report: HorizonReport, substituted: readonly string[]): string[] =>
+  report.holders
+    .filter(
+      (holder) =>
+        !(
+          holder.kind === 'backend' &&
+          !holder.hidden &&
+          holder.backendType !== null &&
+          holder.backendType !== 'client backend' &&
+          !substituted.includes(holder.id)
+        ),
+    )
+    .map((holder) => holder.id)
+    .sort();
+
+describe('controlledHolderIds (the spec helper itself)', () => {
+  const row = (
+    id: string,
+    backendType: string | null,
+    extra: Partial<HorizonReport['holders'][number]> = {},
+  ) => ({
+    kind: 'backend' as const,
+    id,
+    age: 1,
+    applicationName: '',
+    state: null,
+    backendType,
+    hidden: backendType === null,
+    ...extra,
+  });
+
+  it('drops only a real visible background process; keeps substituted pids, client backends, hidden connections, prepared transactions and slots', () => {
+    const report: HorizonReport = {
+      age: 1,
+      holders: [
+        row('101', 'autovacuum worker'),
+        row('102', 'walsender'),
+        row('103', 'client backend'),
+        row('104', null),
+        row('999', 'autovacuum worker'),
+        row('tx', null, { kind: 'prepared', hidden: false }),
+        row('slot', null, { kind: 'slot', hidden: false }),
+      ],
+    };
+    expect(controlledHolderIds(report, ['999'])).toEqual(['103', '104', '999', 'slot', 'tx']);
+  });
+});
 
 /**
  * A background horizon holder (autovacuum) appears at a random moment —
@@ -43,9 +102,11 @@ describe('horizonAge: background processes', () => {
   it('autovacuum with a snapshot does not count as a holder by default; includeBackground — it counts', async () => {
     expect(await horizonAge(withAutovacuum)).toEqual({ age: 0, holders: [] });
     const all = await horizonAge(withAutovacuum, { includeBackground: true });
-    expect(all.holders.map((holder) => ({ id: holder.id, backendType: holder.backendType }))).toEqual([
-      { id: '999999', backendType: 'autovacuum worker' },
-    ]);
+    expect(controlledHolderIds(all, ['999999'])).toEqual(['999999']);
+    expect(all.holders.find((holder) => holder.id === '999999')).toMatchObject({
+      backendType: 'autovacuum worker',
+      hidden: false,
+    });
   });
 
   it('a client holder is visible with the type client backend', async () => {
@@ -124,8 +185,15 @@ describe('horizonAge: processes without a database', () => {
     await db.drop();
   });
 
-  const ids = (report: Awaited<ReturnType<typeof horizonAge>>): string[] =>
-    report.holders.map((holder) => holder.id).sort();
+  const SUBSTITUTED = [
+    STARTING_CLIENT,
+    STARTING_HIDDEN,
+    HIDDEN_WITH_ROLE,
+    LAUNCHER,
+    WALSENDER,
+    HIDDEN_WALSENDER,
+  ];
+  const backgroundTolerant = (report: HorizonReport): string[] => controlledHolderIds(report, SUBSTITUTED);
 
   it('the substitution is in place: every fixture row has no database and a snapshot, the hidden walsender is in pg_stat_replication', async () => {
     const activity = await substituted.query(
@@ -148,13 +216,14 @@ describe('horizonAge: processes without a database', () => {
 
   it('by default only the real holder of this database counts: no starting client, no hidden process without a database', async () => {
     await using held = await holdSnapshot(db.url);
-    expect(ids(await horizonAge(substituted))).toEqual([String(held.pid)]);
+    // Exact: background processes are not counted by default, so nothing here is tolerated.
+    expect((await horizonAge(substituted)).holders.map((holder) => holder.id)).toEqual([String(held.pid)]);
   });
 
   it('includeBackground adds the walsenders without a database (visible and hidden), not the starting connections or the launcher', async () => {
     await using held = await holdSnapshot(db.url);
     const report = await horizonAge(substituted, { includeBackground: true });
-    expect(ids(report)).toEqual([String(held.pid), WALSENDER, HIDDEN_WALSENDER].sort());
+    expect(backgroundTolerant(report)).toEqual([String(held.pid), WALSENDER, HIDDEN_WALSENDER].sort());
     expect(report.holders.find((holder) => holder.id === WALSENDER)).toMatchObject({
       backendType: 'walsender',
       hidden: false,

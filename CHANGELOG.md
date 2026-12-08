@@ -25,6 +25,12 @@ with the pre-1.0 rule that a minor version may break the API (each such version 
   PostgreSQL counts a process for a database's data horizon by its database, and only a walsender
   without a database (hot_standby_feedback) holds every database. Starting autovacuum workers and the
   autovacuum launcher with a snapshot no longer count either.
+- Tests: the `horizonAge` specs with `includeBackground: true` no longer compare an exact list built
+  from the real `pg_stat_activity`, where a real autovacuum worker visiting the test's fresh database
+  would add a row and fail the run. They assert the rows the test controls (substituted pids, the
+  real holder, every client backend, hidden connections, prepared transactions and slots) exactly and
+  tolerate only a real visible background process; the forbidden rows stay asserted absent, and the
+  default-mode assertions stay exact.
 
 ## [0.4.0] — 2026-11-29
 
