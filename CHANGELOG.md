@@ -35,6 +35,17 @@ with the pre-1.0 rule that a minor version may break the API (each such version 
   `wal_level_insufficient` or `idle_timeout` keeps its `restart_lsn` and reads `unreserved` while a
   process has it acquired. Limit: on 16 a physical slot invalidated by removed WAL that a standby
   streams from again reads like a valid slot while connected, and is counted.
+- `horizonAge` counts a replication slot by its `xmin` only, whatever its database. It counted slots of
+  the current database or none by `greatest(age(xmin), age(catalog_xmin))`, which matched the server
+  in neither direction: PostgreSQL applies the `xmin` of every slot of the cluster to the data horizon
+  of every database, and `catalog_xmin` only to system catalogs and `user_catalog_table` tables
+  (`ComputeXidHorizons`). So an ordinary logical slot of this database (only `catalog_xmin`) was
+  reported as a holder of a horizon it does not hold — on 19.0 with `wal_level=logical` such a slot
+  read as a holder of age 30 while `VACUUM` of a plain table removed all 500 dead rows with a removable
+  cutoff 1 xid old (the cutoff of `pg_class` stayed at the slot's `catalog_xmin`, 29 xids old) — and a
+  slot of another database with an `xmin` was missed. `catalog_xmin` is not
+  reported; the report is about ordinary tables. Limit: a logical slot being created with an exported
+  snapshot holds the data horizon by an `effective_xmin` the view does not show, and is not counted.
 - Tests: the `horizonAge` specs with `includeBackground: true` no longer compare an exact list built
   from the real `pg_stat_activity`, where a real autovacuum worker visiting the test's fresh database
   would add a row and fail the run. They assert the rows the test controls (substituted pids, the

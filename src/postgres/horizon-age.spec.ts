@@ -247,9 +247,15 @@ describe('horizonAge: processes without a database', () => {
  * slots that do not, including the rows where a weaker marker would decide wrongly: on 16+ an
  * invalidated slot acquired by a process reads `wal_status = 'unreserved'`, on 17+ `conflicting` is
  * false for `wal_removed` and null for a physical slot. The real view's shape is asserted against the
- * server version, so the fixtures follow what the server shows.
+ * server version, so the fixtures follow what the server shows. Every invalidation fixture slot has an
+ * `xmin` (a logical one too), so it is the marker and not a missing `xmin` that drops it. A separate view
+ * (`slots_scope`) holds the rows that decide WHICH slots hold this database's data horizon: a logical
+ * slot of this database with only `catalog_xmin` (the usual logical shape; not a holder), a physical slot
+ * with `xmin` (a holder) and a slot of another database with `xmin` (a holder; the view rarely shows a
+ * logical slot so, but the server applies any slot's `xmin` to every database, and the rule is what is
+ * asserted).
  */
-describe('horizonAge: invalidated replication slots', () => {
+describe('horizonAge: replication slots (scope and invalidation)', () => {
   let db: Awaited<ReturnType<typeof freshDatabase>>;
   let client: Client;
 
@@ -267,27 +273,36 @@ describe('horizonAge: invalidated replication slots', () => {
         ('no-wal-reserved', NULL::name, ${xmin}, NULL::xid, NULL, NULL::pg_lsn),
         ('lost-with-restart-lsn', NULL::name, ${xmin}, NULL::xid, 'lost', '0/1'::pg_lsn),
         ('invalidated', NULL::name, ${xmin}, NULL::xid, 'lost', NULL::pg_lsn),
-        ('invalidated-logical', ${here}, NULL::xid, ${xmin}, 'lost', NULL::pg_lsn)
+        ('invalidated-logical', ${here}, ${xmin}, ${xmin}, 'lost', NULL::pg_lsn)
       ) AS v(slot_name, database, xmin, catalog_xmin, wal_status, restart_lsn)`);
     // + conflicting (null for a physical slot)
     await client.query(`CREATE TEMP VIEW slots_16 AS
       SELECT * FROM (VALUES
-        ('valid-logical', ${here}, NULL::xid, ${xmin}, 'reserved', '0/1'::pg_lsn, false),
+        ('valid-logical', ${here}, ${xmin}, ${xmin}, 'reserved', '0/1'::pg_lsn, false),
         ('valid-physical', NULL::name, ${xmin}, NULL::xid, 'reserved', '0/1'::pg_lsn, NULL::boolean),
-        ('rows-removed-acquired', ${here}, NULL::xid, ${xmin}, 'unreserved', '0/1'::pg_lsn, true),
-        ('wal-removed-logical', ${here}, NULL::xid, ${xmin}, 'lost', NULL::pg_lsn, true),
+        ('rows-removed-acquired', ${here}, ${xmin}, ${xmin}, 'unreserved', '0/1'::pg_lsn, true),
+        ('wal-removed-logical', ${here}, ${xmin}, ${xmin}, 'lost', NULL::pg_lsn, true),
         ('wal-removed-physical', NULL::name, ${xmin}, NULL::xid, 'lost', NULL::pg_lsn, NULL::boolean),
         ('wal-removed-physical-restarted', NULL::name, ${xmin}, NULL::xid, 'lost', '0/1'::pg_lsn, NULL::boolean)
       ) AS v(slot_name, database, xmin, catalog_xmin, wal_status, restart_lsn, conflicting)`);
     // + conflicting, invalidation_reason
     await client.query(`CREATE TEMP VIEW slots_17 AS
       SELECT * FROM (VALUES
-        ('valid-logical', ${here}, NULL::xid, ${xmin}, 'reserved', '0/1'::pg_lsn, false, NULL::text),
+        ('valid-logical', ${here}, ${xmin}, ${xmin}, 'reserved', '0/1'::pg_lsn, false, NULL::text),
         ('valid-physical', NULL::name, ${xmin}, NULL::xid, 'unreserved', '0/1'::pg_lsn, NULL::boolean, NULL::text),
-        ('rows-removed-acquired', ${here}, NULL::xid, ${xmin}, 'unreserved', '0/1'::pg_lsn, true, 'rows_removed'),
-        ('wal-removed-logical', ${here}, NULL::xid, ${xmin}, 'lost', NULL::pg_lsn, false, 'wal_removed'),
+        ('rows-removed-acquired', ${here}, ${xmin}, ${xmin}, 'unreserved', '0/1'::pg_lsn, true, 'rows_removed'),
+        ('wal-removed-logical', ${here}, ${xmin}, ${xmin}, 'lost', NULL::pg_lsn, false, 'wal_removed'),
         ('idle-timeout-physical-acquired', NULL::name, ${xmin}, NULL::xid, 'unreserved', '0/1'::pg_lsn, NULL::boolean, 'idle_timeout'),
         ('wal-gone-not-invalidated-physical', NULL::name, ${xmin}, NULL::xid, 'lost', '0/1'::pg_lsn, NULL::boolean, NULL::text)
+      ) AS v(slot_name, database, xmin, catalog_xmin, wal_status, restart_lsn, conflicting, invalidation_reason)`);
+    // Which slots hold THIS database's data horizon (17+ shape, none invalidated). '2'::xid is
+    // FrozenTransactionId: pg_catalog.age() reads it as 2147483647, so a catalog_xmin mixed into the age shows.
+    await client.query(`CREATE TEMP VIEW slots_scope AS
+      SELECT * FROM (VALUES
+        ('logical-here-catalog-only', ${here}, NULL::xid, '2'::xid, 'reserved', '0/1'::pg_lsn, false, NULL::text),
+        ('physical-xmin', NULL::name, ${xmin}, NULL::xid, 'reserved', '0/1'::pg_lsn, NULL::boolean, NULL::text),
+        ('other-database-xmin', 'another_database'::name, ${xmin}, '2'::xid, 'reserved', '0/1'::pg_lsn, false, NULL::text),
+        ('other-database-catalog-only', 'another_database'::name, NULL::xid, '2'::xid, 'reserved', '0/1'::pg_lsn, false, NULL::text)
       ) AS v(slot_name, database, xmin, catalog_xmin, wal_status, restart_lsn, conflicting, invalidation_reason)`);
   });
 
@@ -321,16 +336,14 @@ describe('horizonAge: invalidated replication slots', () => {
     expect(columns.includes('invalidation_reason')).toBe(version >= 170000);
   });
 
-  it('every fixture slot has a horizon to hold and belongs to this database or none', async () => {
+  it('every invalidation fixture slot has an xmin, so only the invalidation marker can drop it', async () => {
     for (const [view, count] of [
       ['slots_15', 5],
       ['slots_16', 6],
       ['slots_17', 6],
     ] as const) {
       const { rows } = await shaped(view).query(
-        `SELECT pg_catalog.count(*)::int AS n FROM pg_catalog.pg_replication_slots
-          WHERE (xmin IS NOT NULL OR catalog_xmin IS NOT NULL)
-            AND (database IS NULL OR database = pg_catalog.current_database())`,
+        `SELECT pg_catalog.count(*)::int AS n FROM pg_catalog.pg_replication_slots WHERE xmin IS NOT NULL`,
       );
       expect(rows).toEqual([{ n: count }]);
     }
@@ -362,5 +375,25 @@ describe('horizonAge: invalidated replication slots', () => {
       expect(slot.age).toBeGreaterThanOrEqual(0);
       expect(slot).toMatchObject({ applicationName: null, state: null, backendType: null, hidden: false });
     }
+  });
+
+  it('a slot holds the data horizon by its xmin whatever its database; catalog_xmin alone holds nothing here', async () => {
+    // procarray.c ComputeXidHorizons: slot_xmin (all slots of the cluster) backs up the data horizon of
+    // every database, slot_catalog_xmin only the catalog and shared ones.
+    expect(await slotIds('slots_scope')).toEqual(['other-database-xmin', 'physical-xmin']);
+  });
+
+  it("a slot's age is the age of its xmin; an older catalog_xmin does not raise it", async () => {
+    // The fixture's catalog_xmin must really read older, or this test proves nothing.
+    const { rows } = await client.query(`SELECT pg_catalog.age('2'::xid)::int AS age`);
+    expect(rows).toEqual([{ age: 2147483647 }]);
+    const report = await horizonAge(shaped('slots_scope'));
+    const slots = report.holders.filter((holder) => holder.kind === 'slot');
+    expect(slots.map((slot) => slot.id).sort()).toEqual(['other-database-xmin', 'physical-xmin']);
+    for (const slot of slots) {
+      expect(slot.age).toBeGreaterThanOrEqual(0);
+      expect(slot.age).toBeLessThan(1_000_000);
+    }
+    expect(report.age).toBeLessThan(1_000_000);
   });
 });

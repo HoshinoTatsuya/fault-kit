@@ -244,8 +244,11 @@ it('holders, horizon and backend termination', async () => {
   role without `pg_read_all_stats` a foreign holder is still counted (`hidden: true`). A process
   without a database counts only if it is a walsender (with hot_standby_feedback it holds every
   database): a connection that is still starting has no database yet and often a snapshot, and is
-  not a holder of this database. An invalidated slot is not a holder: the view still shows its `xmin`,
-  but PostgreSQL no longer counts it for the horizon.
+  not a holder of this database. A slot holds by its `xmin`, whatever its database (PostgreSQL applies
+  the `xmin` of every slot to every database); its `catalog_xmin` holds only system catalogs, so a
+  logical slot with only `catalog_xmin` is not a holder and `catalog_xmin` is not reported. An
+  invalidated slot is not a holder: the view still shows its `xmin`, but PostgreSQL no longer counts it
+  for the horizon.
 - Proven on Postgres 15, 16, 17, 18 and 19: VACUUM removes 0 of 500 dead rows under `holdSnapshot` and
   all 500 after `release()`; `CREATE INDEX CONCURRENTLY` under `lock_timeout` fails with 55P03 under
   `holdWriter`; each lock mode is visible in `pg_locks` as itself.

@@ -5,7 +5,7 @@ import type { Queryable } from './queryable.type';
 /**
  * How far the VACUUM horizon of the current database has fallen behind and who holds it: CLIENT
  * connections of this database with a snapshot or a transaction id, prepared
- * transactions, replication slots. The connection of the query itself is not counted (it
+ * transactions, replication slots with an `xmin`. The connection of the query itself is not counted (it
  * has the snapshot of this very query). For the assertions "the holder really
  * holds" and "after release the horizon is free" — without measuring bloat.
  *
@@ -35,6 +35,26 @@ import type { Queryable } from './queryable.type';
  * shows no database until its startup ends and may carry a `backend_xmin` from reading the
  * catalogs: counting it would make any connection to any database of the server a holder of
  * this one. The autovacuum launcher reads `pg_database` with a snapshot the same way.
+ *
+ * A replication slot holds this database's data horizon by its `xmin`, whatever its database, and
+ * never by its `catalog_xmin`. `ReplicationSlotsComputeRequiredXmin` (`src/backend/replication/slot.c`)
+ * aggregates both over ALL slots of the cluster, and `ComputeXidHorizons` in
+ * `src/backend/storage/ipc/procarray.c` backs up the data horizon of every database with the slots'
+ * `xmin` and only the catalog and shared horizons with their `catalog_xmin` (REL_15_STABLE
+ * l.1944-1963, REL_16_STABLE l.1895-1914, REL_17_STABLE and REL_18_STABLE l.1899-1918, REL_19_STABLE
+ * l.1838-1857). So a physical slot (no database) with hot_standby_feedback and a slot of ANOTHER
+ * database with an `xmin` are holders; a logical slot of this database with only `catalog_xmin` — the
+ * usual shape of a logical slot — is not: it keeps dead rows of system catalogs and of
+ * `user_catalog_table` tables of every database (`GlobalVisHorizonKindForRel`, REL_15_STABLE l.2027-2031,
+ * REL_19_STABLE l.1921-1925), not of the ordinary tables this report is about. `catalog_xmin` is not
+ * reported at all: it is a different horizon, and mixing it into `age` would make an assertion on an
+ * ordinary table fail on a slot that does not hold it. Limit: while a logical slot is being created
+ * with an exported snapshot, the server holds the data horizon by the slot's `effective_xmin`
+ * (`CreateInitDecodingContext` in `src/backend/replication/logical/logical.c`, REL_18_STABLE
+ * l.524-527), which the view does not show (it reads `data.xmin`, `pg_get_replication_slots` in
+ * `slotfuncs.c`, REL_15_STABLE l.296-297, REL_19_STABLE l.330-331); such a slot is not counted. The
+ * creating walsender holds a snapshot too and counts with `includeBackground: true` when it is in
+ * this database.
  *
  * An INVALIDATED slot does not hold the horizon, although `pg_replication_slots` keeps showing
  * its `xmin`/`catalog_xmin` (copied from `slot->data` regardless of invalidation) and their age
@@ -89,12 +109,11 @@ export const horizonAge = async (
        SELECT 'prepared', gid, pg_catalog.age(transaction)::int, NULL, NULL, NULL, false
          FROM pg_catalog.pg_prepared_xacts WHERE database = pg_catalog.current_database()
        UNION ALL
-       SELECT 'slot', slot_name::text, greatest(pg_catalog.age(xmin), pg_catalog.age(catalog_xmin))::int, NULL, NULL, NULL, false
-         FROM (SELECT s.slot_name, s.database, s.xmin, s.catalog_xmin, s.wal_status, s.restart_lsn,
+       SELECT 'slot', slot_name::text, pg_catalog.age(xmin)::int, NULL, NULL, NULL, false
+         FROM (SELECT s.slot_name, s.database, s.xmin, s.wal_status, s.restart_lsn,
                       pg_catalog.to_jsonb(s) AS j
                  FROM pg_catalog.pg_replication_slots s) slots
-        WHERE (xmin IS NOT NULL OR catalog_xmin IS NOT NULL)
-          AND (database IS NULL OR database = pg_catalog.current_database())
+        WHERE xmin IS NOT NULL
           AND CASE
                 WHEN j -> 'invalidation_reason' IS NOT NULL THEN j ->> 'invalidation_reason' IS NULL
                 WHEN j -> 'conflicting' IS NOT NULL AND database IS NOT NULL THEN j ->> 'conflicting' IS DISTINCT FROM 'true'
