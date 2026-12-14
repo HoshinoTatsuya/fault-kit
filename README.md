@@ -376,6 +376,10 @@ through jest-groups (≤300 tests per group, ≤2 workers). **Specs and mutation
 signals run only inside a throwaway Linux container**, never on the host: a mutated `pid ?? -1` once
 became `process.kill(-1, 'SIGTERM')`, which signals every process of the user.
 
+## Security
+
+Report vulnerabilities privately, as described in [SECURITY.md](./SECURITY.md); please do not open a public issue for one.
+
 ## License
 
 [MIT](LICENSE) © 2026 Hoshino Tatsuya

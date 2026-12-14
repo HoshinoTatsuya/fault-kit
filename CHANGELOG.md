@@ -5,6 +5,12 @@ All notable changes to this package are documented here. The format follows
 with the pre-1.0 rule that a minor version may break the API (each such version has a
 **Migration** section).
 
+## [0.4.2] — 2026-12-14
+
+### Documentation
+- `SECURITY.md`: how to report a vulnerability privately (a GitHub private security advisory), what to
+  expect and which versions get fixes; both READMEs link it.
+
 ## [0.4.1] — 2026-12-08
 
 ### Changed
