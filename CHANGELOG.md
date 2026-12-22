@@ -5,6 +5,12 @@ All notable changes to this package are documented here. The format follows
 with the pre-1.0 rule that a minor version may break the API (each such version has a
 **Migration** section).
 
+## [Unreleased]
+
+### Documentation
+
+- README: when to prefer Toxiproxy.
+
 ## [0.4.2] — 2026-12-14
 
 ### Documentation

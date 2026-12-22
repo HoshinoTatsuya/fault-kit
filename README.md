@@ -10,6 +10,11 @@ freezes". A unit test with a mock does not see them, and neither does code revie
 only under a real fault: the socket is open but no bytes flow; DNS does not answer; a transaction
 holds the vacuum horizon; the shell died and its child lives on.
 
+If all you need is a faulty network between services, in any language, use
+[Toxiproxy](https://github.com/Shopify/toxiproxy): a separate proxy server controlled over HTTP. The TCP
+proxy here runs inside the test process, with nothing to install or start, and comes with faults that are
+not about TCP: DNS, Postgres locks and snapshots, a paused Redis, orphaned processes.
+
 It is a dev dependency. Every primitive releases what it took (`close()`/`release()`,
 `Symbol.asyncDispose` for `await using`); the specs check that the process's open resources are
 the same before and after.
